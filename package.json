@@ -1,0 +1,82 @@
+{
+  "name": "dsh-skin-groups",
+  "version": "0.6.0",
+  "description": "DSH 皮肤组：按预设绑定独立的背景、立绘与品牌欢迎语，支持 ZIP 导入及按组配色。",
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "skin",
+    "theme",
+    "preset",
+    "portrait"
+  ],
+  "type": "module",
+  "scripts": {
+    "test": "node --test scripts/test-brand-client.mjs scripts/test-brand-calendar.mjs scripts/test-brand-package.mjs"
+  },
+  "license": "SEE LICENSE IN LICENSE",
+  "engines": {
+    "node": ">=20",
+    "dsh": "0.3.0-rc.3"
+  },
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./skin-format": "./SKIN-FORMAT.md",
+    "./agent-guide": "./docs/外部Agent皮肤包编写指南.md",
+    "./package.json": "./package.json",
+    "./icon": "./icon.png"
+  },
+  "files": [
+    "ASSETS-LICENSE.md",
+    "LICENSE",
+    "SKIN-FORMAT.md",
+    "cordis.patch.yml",
+    "docs/whale-maid-ready-for-duty.scene",
+    "docs/品牌与欢迎语.md",
+    "docs/外部Agent皮肤包编写指南.md",
+    "docs/自动切档指南.md",
+    "docs/表情脚本.md",
+    "icon.png",
+    "lib/auto-scene.js",
+    "lib/brand-calendar.js",
+    "lib/brand-client.js",
+    "lib/brand-config.js",
+    "lib/client.js",
+    "lib/headpat-reports.js",
+    "lib/image-preflight.js",
+    "lib/index.js",
+    "lib/package-config.js",
+    "lib/runtime.js",
+    "lib/scene-bus.js",
+    "lib/scene-catalog.js",
+    "lib/scene-observer.js",
+    "lib/scene-script.js",
+    "lib/scene-tools.js",
+    "lib/scene.js",
+    "lib/session-scenes.js",
+    "lib/store.js",
+    "lib/tokens.js",
+    "lib/zip.js",
+    "scripts/validate-skin.mjs"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-runtime",
+        "@deepseek-ai/dsh-client-ui-settings"
+      ]
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Rafistiev/dsh-skin-groups.git"
+  }
+}

@@ -1,0 +1,2 @@
+# 示例：本轮已满 15 秒且正在思考时换图。
+if running && thinking && seconds >= 15 return "cha_shy"
