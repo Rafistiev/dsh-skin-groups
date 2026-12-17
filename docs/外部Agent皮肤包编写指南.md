@@ -93,6 +93,113 @@ ZIP 根目录直接放清单，不额外套文件夹。所有路径是 ZIP 内�
 }
 ```
 
+### 3.1 三模块合包：背景、立绘、品牌与欢迎语
+
+将下方完整清单保存为 ZIP 根目录的 `manifest.json`。按清单路径放入两张背景、同尺寸透明底图与两张同画布局部表情，以及两张可染色的静态 SVG。选用 PNG 品牌素材时，图标和字标会保留原色。文件名必须与清单完全一致。
+
+静态 SVG 需要显式的整数 width/height、viewBox、SVG 命名空间和静态 path。
+
+```json
+{
+  "schemaVersion": 2,
+  "id": "harbor-studio",
+  "name": "海港工作室",
+  "version": "0.1.0",
+  "requires": [
+    "portrait.layered",
+    "settings.portable",
+    "brand.modular",
+    "brand.calendar"
+  ],
+  "portraitMode": "layered",
+  "characterBase": "characters/cha_base.png",
+  "characters": [
+    "characters/idle.png",
+    "characters/working.png"
+  ],
+  "backgrounds": [
+    "backgrounds/day.png",
+    "backgrounds/night.png"
+  ],
+  "roles": {
+    "idle": "characters/idle.png",
+    "working": "characters/working.png"
+  },
+  "theme": {
+    "light": {
+      "background": "#eef3f9",
+      "surface": "#f8fbff",
+      "foreground": "#19273e",
+      "accent": "#2f5aa8"
+    },
+    "dark": {
+      "background": "#161f30",
+      "surface": "#202d42",
+      "foreground": "#ecf3fd",
+      "accent": "#99bcff"
+    }
+  },
+  "defaults": {
+    "background": {
+      "light": 0,
+      "dark": 1,
+      "enabled": true,
+      "alpha": 65
+    },
+    "chatPortraitMask": {
+      "enabled": true,
+      "threshold": 35,
+      "opacity": 20
+    },
+    "chatTextPlate": {
+      "enabled": true,
+      "color": "#23324c",
+      "opacity": 35
+    }
+  },
+  "brand": {
+    "mark": "brand/mark.svg",
+    "wordmark": "brand/wordmark.svg",
+    "markColor": "#235296",
+    "markDarkColor": "#9CC3FF",
+    "wordmarkColor": "#19273E",
+    "wordmarkDarkColor": "#ECF3FD",
+    "showHarness": false,
+    "showPreview": false,
+    "greetings": [
+      "欢迎来到{皮肤名}。",
+      "今天从哪里开始？"
+    ],
+    "greetingSchedule": {
+      "periods": {
+        "morning": [
+          "{时段}好，桌上有热茶。",
+          "上午好，想先做哪件事？"
+        ]
+      },
+      "holidays": [
+        {
+          "date": "2027-10-05",
+          "start": "09:30",
+          "greetings": [
+            "今天是工作室纪念日。"
+          ]
+        }
+      ]
+    }
+  }
+}
+```
+
+`defaults.background.light/dark` 分别选用第 1、2 张背景（索引从 0 开始），与立绘档位无关。`chatPortraitMask` 只让与聊天区交界的立绘渐隐；`chatTextPlate` 给助手正文加独立底板。两项都是包内默认值，不修改其他皮肤。欢迎语优先级、机器本地时间和日期写法见[品牌与欢迎语](品牌与欢迎语.md#配置分时和节日欢迎语)。
+
+**合包验收**
+
+1. 运行 `node scripts/validate-skin.mjs "harbor-studio.zip"`。应返回 `ok: true`、`mode: "layered"`、2 张表情和 2 张背景。
+2. 在受支持的 DSH 中导入并绑定测试 Preset。新会话应显示三个模块；切换浅／深色验证背景、Logo 和字标，切换表情确认底图位置不跳动。
+3. 让聊天区与立绘相交：遮罩只影响立绘；收到助手回复时核对正文底板和文字可读性。
+4. 重新进入主欢迎页验证随机文案。若测试日期和时段命中，顺序应是节日 → 时段 → 普通；测试日期可只在测试副本中改为当天。禁用皮肤后应恢复原生外观。
+
 ## 4. 底图与自动识别
 
 - `portraitMode: "full"`：每张 `characters` 都是完整立绘，不识别底图。
