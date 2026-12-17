@@ -1,6 +1,6 @@
 # DSH 皮肤组
 
-为 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的 Agent 预设绑定外观。可单独制作背景、立绘或品牌包，也可组合使用。未单独绑定的预设继承默认组，选择「不启用」即可例外。此项目为社区插件，不是 DeepSeek 官方产品。
+为 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) 的 Agent 预设绑定外观。可单独制作背景、立绘或品牌包，也可组合使用。未单独绑定的预设继承默认组，选择「不启用」即可例外。皮肤组作者：**Rafistev**。此项目为社区插件，不是 DeepSeek 官方产品。
 
 | 模块 | 功能 |
 | --- | --- |
@@ -11,26 +11,27 @@
 
 ## 安装
 
-当前验证目标：**DeepSeek Harness 0.3.0-rc.3**。使用 DSH CLI 安装需要在 PATH 上提供 pnpm。不需要 npm 发布或额外构建权限，仓库包含可直接加载的 JavaScript。
+**只支持 DeepSeek Harness 0.3.0-rc.3。** 先执行 `dsh --version`，或在桌面端查看版本。不匹配时，DSH 默认拒绝安装；已安装的组合包在启动时会被跳过。请使用兼容版本，不要绕过检查。
+
+1. 下载安装用的 [v0.6.0 插件源码 ZIP](https://github.com/Rafistiev/dsh-skin-groups/archive/refs/tags/v0.6.0.zip)，解压到常驻目录。保留含 `package.json` 的目录，不要把它当皮肤 ZIP 导入。
+2. 在 DSH 的插件管理器里选「安装第三方插件」，输入该目录的路径。也可以用 CLI：先确认 `pnpm --version` 可用，再将下面的路径和 `web` 换成你的常驻目录和实际使用的 profile。
 
 ~~~powershell
-dsh plugin --profile web add "github:Rafistiev/dsh-skin-groups#v0.6.0"
+dsh plugin --profile web add "link:C:\DSH-plugins\dsh-skin-groups-0.6.0"
 dsh --profile web --dump-config
 ~~~
 
-安装进你实际使用的 profile；上例用的是 `web`。校验输出包含 `dsh-skin-groups`，然后在对应界面打开「设置 → 皮肤组」。固定版本安装也可以将标签替换成该版本的完整 Git commit SHA。想从本地安装，可克隆或解压仓库并保留目录，用插件管理器的「安装组合包」，或执行：
+3. 安装后打开「设置 → 皮肤组」。CLI 的校验输出应包含 `dsh-skin-groups`。卸载命令：`dsh plugin --profile web remove dsh-skin-groups`。
 
-~~~powershell
-dsh plugin --profile web add "./dsh-skin-groups"
-~~~
-
-卸载用 `dsh plugin --profile web remove dsh-skin-groups`。安装插件不会自动导入示例，也不会更换默认皮肤。
+如果 GitHub 的 Git 连接正常，也可执行 `dsh plugin --profile web add "github:Rafistiev/dsh-skin-groups#v0.6.0"`。用完整 commit SHA 固定的是源码，不会解决网络超时。遇到 Git 拉取失败就用上面的 ZIP；本地安装也不会免除 CLI 的 pnpm 要求。
 
 ### 可选示例：鲸鱼女仆·随时待命
 
-1. 下载 [示例皮肤 ZIP](skin/whale-maid-ready-for-duty-current.zip)。它和图标不属于 MIT，先阅读 [素材署名与许可](ASSETS-LICENSE.md)。
-2. 在「设置 → 皮肤组」导入 ZIP，不用解压。
-3. 启用插件后，把示例绑定到一个测试预设，打开新会话，确认能看到背景和立绘。未生效时检查当前会话是否使用该预设。关闭皮肤组开关即可恢复原生外观。
+安装插件不会自动导入皮肤，也不会替你绑定预设或更换默认组。
+
+1. 下载 [汐立绘包 ZIP（最新署名）](https://raw.githubusercontent.com/Rafistiev/dsh-skin-groups/main/skin/whale-maid-ready-for-duty-current.zip)。皮肤组与此立绘包由 **Rafistev** 制作；适用 **CC BY-NC-SA 4.0**，保留 ZipZipPipe 与上善无形的署名。详见 [汐立绘包与原帖](skin/README.md)及[素材署名与许可](ASSETS-LICENSE.md)。
+2. 在「设置 → 皮肤组」导入 ZIP，不用解压；确认「启用皮肤组」已打开。
+3. 在「设置 → 皮肤组 → 按预设绑定皮肤组」找到想用立绘的 Agent 预设（Preset），在该预设右侧选择「鲸鱼女仆·随时待命」。用同一个 Preset 打开新会话，确认背景和立绘已显示。无需改「默认皮肤组」；关闭「启用皮肤组」可恢复原生外观。
 
 ## 制作一个皮肤包
 
@@ -103,6 +104,6 @@ node scripts/validate-skin.mjs "<你的皮肤包.zip>"
 
 可以复制下面的请求给支持本地 DSH 的 Agent：
 
-> 请先读此 README，核对本机 DSH 版本，再把本仓库指定版本安装进我指定的 profile。用 dump-config 和「设置 → 皮肤组」验证，报告安装的版本与 profile。示例皮肤可下载；只有我明确选择示例，并指定试用预设或同意改默认组，才导入、绑定或替换现有皮肤。
+> 请按上面的安装步骤核对 DSH 版本，安装进我指定的 profile，并报告验证结果。仅在我选择试用皮肤并指定 Preset 后，才按「可选示例」导入并绑定到该 Preset；保留现有默认组。
 
 安装机制见 [DSH 官方打包文档](https://github.com/deepseek-ai/deepseek-harness/blob/master/docs/user/develop/basic/publish.zh.md)。源码许可见 [LICENSE](LICENSE)；示例素材与图标另见 [素材署名与许可](ASSETS-LICENSE.md)。
