@@ -228,6 +228,7 @@ try {
     assert.match(await response.text(), /drawEntranceLight/);
     await entrance.locator("svg").waitFor({ timeout: 5000 });
     opening = await entrance.elementHandle();
+    assert.equal(await opening.getAttribute("data-renderer"), "prism-2");
     // The trailing end must travel towards the contact even before state loads.
     await page.waitForFunction(stage => [...stage.querySelectorAll("[data-beam]")].some(path => {
       const { strokeDashoffset, opacity } = path.parentNode.style;
@@ -324,20 +325,24 @@ try {
       ctx.drawImage(surface, r.left, r.top, r.width, r.height);
     }
     const pixels = ctx.getImageData(0, 0, w, h).data;
-    let lines = 0, aligned = 0;
+    let lines = 0, aligned = 0, warm = 0, cool = 0;
     for (let i = w * 4; i < edges.length - w * 4; i += 4) {
       if (edges[i + 3] < 170) continue;
       lines++;
+      if (edges[i] - edges[i + 2] > 25) warm++;
+      if (edges[i + 2] - edges[i] > 25) cool++;
       for (let k = i; k < i + 4; k++) {
         const delta = Math.abs(pixels[k + 4] - pixels[k - 4]) + Math.abs(pixels[k + w * 4] - pixels[k - w * 4]);
         if (delta > 12) { aligned++; break; }
       }
     }
-    return { state: trace.dataset.trace, sketch: +sketch.style.opacity, lines, aligned: aligned / lines,
+    return { state: trace.dataset.trace, sketch: +sketch.style.opacity, w, h, lines, warm, cool, aligned: aligned / lines,
       offset: Math.abs(a.top - b.top) + Math.abs(a.left + a.width / 2 - b.left - b.width / 2) };
   });
   assert.equal(traceCheck.state, "ready");
   assert.equal(traceCheck.sketch, 0);
+  assert.deepEqual([traceCheck.w, traceCheck.h], [1280, 1200]);
+  assert.ok(traceCheck.warm > 500 && traceCheck.cool > 500, "Lost the colour gradient on the portrait");
   assert.ok(traceCheck.lines > 5000 && traceCheck.aligned > .95 && traceCheck.offset < 1, JSON.stringify(traceCheck));
   console.log("Live portrait trace", traceCheck);
   await screenshot("boot-color", page);
