@@ -102,6 +102,9 @@ try {
   const errors = [], previews = [];
   page.setDefaultTimeout(30000);
   page.on("pageerror", error => { console.error(error.message); errors.push(error.message); });
+  page.on("console", msg => {
+    if (msg.type() === "warning" && msg.text().includes("原画描线")) console.warn(msg.text());
+  });
   page.on("response", res => {
     if (res.url().includes("/dsh-skin-groups/preview?") && res.request().method() === "GET") previews.push(res.status());
   });
@@ -225,6 +228,11 @@ try {
     assert.match(await response.text(), /drawEntranceLight/);
     await entrance.locator("svg").waitFor({ timeout: 5000 });
     opening = await entrance.elementHandle();
+    // The trailing end must travel towards the contact even before state loads.
+    await page.waitForFunction(stage => [...stage.querySelectorAll("[data-beam]")].some(path => {
+      const { strokeDashoffset, opacity } = path.parentNode.style;
+      return parseFloat(strokeDashoffset) < -.08 && parseFloat(strokeDashoffset) > -.95 && +opacity > .2;
+    }), opening, { timeout: 3500 });
     await stateRequest;
     assert.equal(await entrance.getAttribute("data-phase"), "drawing");
     assert.ok(await entrance.evaluate(stage => stage.contains(document.elementFromPoint(innerWidth / 2, innerHeight / 2))));
@@ -293,7 +301,45 @@ try {
   });
   assert.deepEqual(crossings, []);
   await screenshot("boot-lines", page);
-  await page.waitForTimeout(1350);
+  await page.waitForFunction(stage => {
+    const color = stage.querySelector("img")?.parentElement;
+    return color && +color.style.opacity > .15 && +color.style.opacity < .8;
+  }, opening, { timeout: 5500 });
+  // During colour reveal only edges from the current composite may be visible.
+  const traceCheck = await opening.evaluate(stage => {
+    const trace = stage.querySelector("canvas[data-trace]");
+    const base = stage.querySelector("img");
+    const sketch = stage.querySelector("[data-sketch]");
+    const w = trace.width, h = trace.height;
+    const copy = document.createElement("canvas");
+    copy.width = w; copy.height = h;
+    const ctx = copy.getContext("2d", { willReadFrequently: true });
+    ctx.drawImage(trace, 0, 0);
+    const edges = ctx.getImageData(0, 0, w, h).data;
+    ctx.clearRect(0, 0, w, h);
+    const a = base.getBoundingClientRect(), b = trace.getBoundingClientRect();
+    ctx.setTransform(w / b.width, 0, 0, h / b.height, -b.left * w / b.width, -b.top * h / b.height);
+    for (const surface of base.parentElement.children) {
+      const r = surface.getBoundingClientRect();
+      ctx.drawImage(surface, r.left, r.top, r.width, r.height);
+    }
+    const pixels = ctx.getImageData(0, 0, w, h).data;
+    let lines = 0, aligned = 0;
+    for (let i = w * 4; i < edges.length - w * 4; i += 4) {
+      if (edges[i + 3] < 170) continue;
+      lines++;
+      for (let k = i; k < i + 4; k++) {
+        const delta = Math.abs(pixels[k + 4] - pixels[k - 4]) + Math.abs(pixels[k + w * 4] - pixels[k - w * 4]);
+        if (delta > 12) { aligned++; break; }
+      }
+    }
+    return { state: trace.dataset.trace, sketch: +sketch.style.opacity, lines, aligned: aligned / lines,
+      offset: Math.abs(a.top - b.top) + Math.abs(a.left + a.width / 2 - b.left - b.width / 2) };
+  });
+  assert.equal(traceCheck.state, "ready");
+  assert.equal(traceCheck.sketch, 0);
+  assert.ok(traceCheck.lines > 5000 && traceCheck.aligned > .95 && traceCheck.offset < 1, JSON.stringify(traceCheck));
+  console.log("Live portrait trace", traceCheck);
   await screenshot("boot-color", page);
   const registration = await page.waitForFunction(() => {
     const stage = document.querySelector(".dshsg-entrance");
