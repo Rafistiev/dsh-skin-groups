@@ -226,14 +226,21 @@ try {
   try {
     const response = await page.reload({ waitUntil: "commit" });
     assert.match(await response.text(), /drawEntranceLight/);
-    await entrance.locator("svg").waitFor({ timeout: 5000 });
+    await entrance.locator("canvas[data-paper]").waitFor({ timeout: 5000 });
+    await entrance.locator("svg").waitFor({ state: "attached", timeout: 5000 });
     opening = await entrance.elementHandle();
-    assert.equal(await opening.getAttribute("data-renderer"), "prism-2");
-    // The trailing end must travel towards the contact even before state loads.
-    await page.waitForFunction(stage => [...stage.querySelectorAll("[data-beam]")].some(path => {
-      const { strokeDashoffset, opacity } = path.parentNode.style;
-      return parseFloat(strokeDashoffset) < -.08 && parseFloat(strokeDashoffset) > -.95 && +opacity > .2;
-    }), opening, { timeout: 3500 });
+    assert.equal(await opening.getAttribute("data-renderer"), "prism-3");
+    // While the state request is paused, sample actual strokes from the worker canvas.
+    await page.waitForFunction(stage => {
+      const paper = stage.querySelector("canvas[data-paper]");
+      if (!paper) return false;
+      const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      ctx.drawImage(paper, 0, 0, 300, 150);
+      const pixels = ctx.getImageData(0, 0, 300, 150).data;
+      let count = 0;
+      for (let i = 3; i < pixels.length; i += 4) if (pixels[i] > 30) count++;
+      return count > 2800;
+    }, opening, { timeout: 5000 });
     await stateRequest;
     assert.equal(await entrance.getAttribute("data-phase"), "drawing");
     assert.ok(await entrance.evaluate(stage => stage.contains(document.elementFromPoint(innerWidth / 2, innerHeight / 2))));
@@ -304,7 +311,8 @@ try {
   await screenshot("boot-lines", page);
   await page.waitForFunction(stage => {
     const color = stage.querySelector("img")?.parentElement;
-    return color && +color.style.opacity > .15 && +color.style.opacity < .8;
+    const opacity = color && +getComputedStyle(color).opacity;
+    return opacity > .15 && opacity < .8;
   }, opening, { timeout: 5500 });
   // During colour reveal only edges from the current composite may be visible.
   const traceCheck = await opening.evaluate(stage => {
@@ -317,6 +325,17 @@ try {
     const ctx = copy.getContext("2d", { willReadFrequently: true });
     ctx.drawImage(trace, 0, 0);
     const edges = ctx.getImageData(0, 0, w, h).data;
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(sketch, 0, 0, w, h);
+    const early = ctx.getImageData(0, 0, w, h).data;
+    let common = 0, stable = 0;
+    // The face can change with the session. Hair, clothing and ornaments must not shift.
+    for (let p = 0; p < w * h; p++) {
+      if (early[4 * p + 3] < 145) continue;
+      if (p % w > 414 && p % w < 866 && p / w > 240 && p / w < 625) continue;
+      common++;
+      if (edges[4 * p + 3] > 50) stable++;
+    }
     ctx.clearRect(0, 0, w, h);
     const a = base.getBoundingClientRect(), b = trace.getBoundingClientRect();
     ctx.setTransform(w / b.width, 0, 0, h / b.height, -b.left * w / b.width, -b.top * h / b.height);
@@ -336,11 +355,13 @@ try {
         if (delta > 12) { aligned++; break; }
       }
     }
-    return { state: trace.dataset.trace, sketch: +sketch.style.opacity, w, h, lines, warm, cool, aligned: aligned / lines,
+    return { state: trace.dataset.trace, sketch: +getComputedStyle(sketch).opacity, common, stable: stable / common,
+      w, h, lines, warm, cool, aligned: aligned / lines,
       offset: Math.abs(a.top - b.top) + Math.abs(a.left + a.width / 2 - b.left - b.width / 2) };
   });
   assert.equal(traceCheck.state, "ready");
   assert.equal(traceCheck.sketch, 0);
+  assert.ok(traceCheck.common > 5000 && traceCheck.stable > .95, JSON.stringify(traceCheck));
   assert.deepEqual([traceCheck.w, traceCheck.h], [1280, 1200]);
   assert.ok(traceCheck.warm > 500 && traceCheck.cool > 500, "Lost the colour gradient on the portrait");
   assert.ok(traceCheck.lines > 5000 && traceCheck.aligned > .95 && traceCheck.offset < 1, JSON.stringify(traceCheck));
@@ -382,6 +403,24 @@ try {
   assert.equal(await entrance.count(), 0);
   await breathing.waitFor();
   await setEntrance(true);
+  // Exercise the original SVG path when offscreen transfer isn't available.
+  await page.evaluate(() => sessionStorage.setItem("smoke-svg", "1"));
+  await page.addInitScript(() => {
+    if (!sessionStorage.getItem("smoke-svg")) return;
+    sessionStorage.removeItem("smoke-svg");
+    HTMLCanvasElement.prototype.transferControlToOffscreen = undefined;
+  });
+  await page.reload({ waitUntil: "commit" });
+  await entrance.locator("svg").waitFor({ timeout: 5000 });
+  const fallback = await entrance.elementHandle();
+  await page.waitForFunction(stage => [...stage.querySelectorAll("[data-beam]")].some(path => {
+    const { strokeDashoffset, opacity } = path.parentNode.style;
+    return parseFloat(strokeDashoffset) < -.08 && parseFloat(strokeDashoffset) > -.95 && +opacity > .2;
+  }), fallback, { timeout: 3500 });
+  assert.equal(await entrance.locator("canvas[data-paper]").count(), 0);
+  await page.keyboard.press("Enter");
+  await entrance.waitFor({ state: "detached", timeout: 1500 });
+  await breathing.waitFor();
   // A failed base image must release the screen immediately, before the safety timer.
   const baseURL = url => url.pathname === "/dsh-skin-groups/asset" && url.searchParams.get("kind") === "base";
   await page.route(baseURL, route => route.abort("failed"));
