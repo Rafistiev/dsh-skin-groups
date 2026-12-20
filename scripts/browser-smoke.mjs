@@ -103,7 +103,7 @@ try {
   page.setDefaultTimeout(30000);
   page.on("pageerror", error => { console.error(error.message); errors.push(error.message); });
   page.on("console", msg => {
-    if (msg.type() === "warning" && msg.text().includes("原画描线")) console.warn(msg.text());
+    if (msg.type() === "warning" && msg.text().includes("光效线程")) console.warn(msg.text());
   });
   page.on("response", res => {
     if (res.url().includes("/dsh-skin-groups/preview?") && res.request().method() === "GET") previews.push(res.status());
@@ -229,7 +229,7 @@ try {
     await entrance.locator("canvas[data-paper]").waitFor({ timeout: 5000 });
     await entrance.locator("svg").waitFor({ state: "attached", timeout: 5000 });
     opening = await entrance.elementHandle();
-    assert.equal(await opening.getAttribute("data-renderer"), "prism-3");
+    assert.equal(await opening.getAttribute("data-renderer"), "svg-4");
     // While the state request is paused, sample actual strokes from the worker canvas.
     await page.waitForFunction(stage => {
       const paper = stage.querySelector("canvas[data-paper]");
@@ -272,9 +272,14 @@ try {
   assert.ok(beams.every(b => b.low < .86), "A light trail fell below the hair");
   const seams = await entrance.locator("svg path[data-seam]").evaluateAll(paths => paths.map(path => {
     const from = path.getPointAtLength(0), to = path.getPointAtLength(path.getTotalLength());
-    return { start: [from.x, from.y], end: [to.x, to.y] };
+    const beam = document.querySelector(`.dshsg-entrance [data-beam="${path.dataset.seam}"]`);
+    const a = beam.getPointAtLength(beam.getTotalLength() - 1), b = path.getPointAtLength(1);
+    const incoming = Math.atan2(from.y - a.y, from.x - a.x);
+    const outgoing = Math.atan2(b.y - from.y, b.x - from.x);
+    return { start: [from.x, from.y], end: [to.x, to.y], tangent: Math.cos(incoming - outgoing) };
   }));
   assert.deepEqual(seams.map(s => s.start), [[512, 750], [1318, 742], [503, 569], [1293, 430]]);
+  assert.ok(seams.every(s => s.tangent > .998), "Light must enter along the tangent of its first stroke");
   assert.deepEqual(beams.map(b => b.end), seams.map(s => s.start));
   assert.ok(seams.every(({ end: [x, y] }) => (x < 650 || x > 1050) && y < 610));
   assert.equal(await breathing.count(), 0);
@@ -314,12 +319,21 @@ try {
     const opacity = color && +getComputedStyle(color).opacity;
     return opacity > .15 && opacity < .8;
   }, opening, { timeout: 5500 });
-  // During colour reveal only edges from the current composite may be visible.
-  const traceCheck = await opening.evaluate(stage => {
-    const trace = stage.querySelector("canvas[data-trace]");
-    const base = stage.querySelector("img");
-    const sketch = stage.querySelector("[data-sketch]");
-    const w = trace.width, h = trace.height;
+  // Compare the actual worker strokes to a raster of the live vector paths.
+  // The reference composite is read only in this test, never by the entrance renderer.
+  const traceCheck = await opening.evaluate(async stage => {
+    const native = stage.querySelector("svg"), ink = native.querySelector("[data-ink]");
+    const base = stage.querySelector("img"), sketch = stage.querySelector("[data-sketch]");
+    const w = 1280, h = 1200;
+    const vector = native.cloneNode(false);
+    vector.setAttribute("viewBox", "222 0 1280 1200");
+    vector.setAttribute("width", w);
+    vector.setAttribute("height", h);
+    vector.append(...["defs", "[data-ink]", "[data-face]"].map(sel => native.querySelector(sel).cloneNode(true)));
+    vector.querySelector("[data-ink]").style.removeProperty("opacity");
+    const trace = new Image();
+    trace.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(vector));
+    await trace.decode();
     const copy = document.createElement("canvas");
     copy.width = w; copy.height = h;
     const ctx = copy.getContext("2d", { willReadFrequently: true });
@@ -337,29 +351,46 @@ try {
       if (edges[4 * p + 3] > 50) stable++;
     }
     ctx.clearRect(0, 0, w, h);
-    const a = base.getBoundingClientRect(), b = trace.getBoundingClientRect();
+    const a = base.getBoundingClientRect(), b = sketch.getBoundingClientRect();
     ctx.setTransform(w / b.width, 0, 0, h / b.height, -b.left * w / b.width, -b.top * h / b.height);
     for (const surface of base.parentElement.children) {
       const r = surface.getBoundingClientRect();
       ctx.drawImage(surface, r.left, r.top, r.width, r.height);
     }
     const pixels = ctx.getImageData(0, 0, w, h).data;
-    let lines = 0, aligned = 0, warm = 0, cool = 0;
+    let lines = 0, aligned = 0, exact = 0, warm = 0, cool = 0;
+    const reference = new Uint8Array(w * h);
+    for (let i = w * 4; i < pixels.length - w * 4; i += 4) {
+      for (let k = i; k < i + 4; k++) {
+        const delta = Math.abs(pixels[k + 4] - pixels[k - 4]) + Math.abs(pixels[k + w * 4] - pixels[k - w * 4]);
+        if (delta > 12) { reference[i / 4] = 1; break; }
+      }
+    }
     for (let i = w * 4; i < edges.length - w * 4; i += 4) {
       if (edges[i + 3] < 170) continue;
       lines++;
       if (edges[i] - edges[i + 2] > 25) warm++;
       if (edges[i + 2] - edges[i] > 25) cool++;
-      for (let k = i; k < i + 4; k++) {
-        const delta = Math.abs(pixels[k + 4] - pixels[k - 4]) + Math.abs(pixels[k + w * 4] - pixels[k - w * 4]);
-        if (delta > 12) { aligned++; break; }
+      if (reference[i / 4]) exact++;
+      // Allow four source pixels for the simplification of hair and folds.
+      nearby: for (let y = -4; y <= 4; y++) {
+        for (let x = -4; x <= 4; x++) {
+          if (reference[i / 4 + y * w + x]) { aligned++; break nearby; }
+        }
       }
     }
-    return { state: trace.dataset.trace, sketch: +getComputedStyle(sketch).opacity, common, stable: stable / common,
+    const ready = +getComputedStyle(ink).opacity === 1 && +getComputedStyle(native).opacity > 0;
+    return { ready, drawings: [...vector.querySelectorAll("path")].map(el => el.getAttribute("d")), exact: exact / lines,
+      forbidden: stage.querySelectorAll("svg image, svg filter, svg mask, canvas[data-trace]").length,
+      sketch: +getComputedStyle(sketch).opacity, common, stable: stable / common,
       w, h, lines, warm, cool, aligned: aligned / lines,
       offset: Math.abs(a.top - b.top) + Math.abs(a.left + a.width / 2 - b.left - b.width / 2) };
   });
-  assert.equal(traceCheck.state, "ready");
+  const { drawings } = traceCheck;
+  delete traceCheck.drawings;
+  assert.equal(traceCheck.ready, true);
+  assert.equal(traceCheck.forbidden, 0);
+  assert.ok(drawings.length > 60 && traceCheck.exact > .65, JSON.stringify(traceCheck));
   assert.equal(traceCheck.sketch, 0);
   assert.ok(traceCheck.common > 5000 && traceCheck.stable > .95, JSON.stringify(traceCheck));
   assert.deepEqual([traceCheck.w, traceCheck.h], [1280, 1200]);
@@ -383,6 +414,50 @@ try {
   await entrance.waitFor({ state: "detached", timeout: 7500 });
   await breathing.waitFor();
   await screenshot("boot-end", page);
+  // Check the captured SVG after playback so geometry inspection cannot stall the animation.
+  assert.equal(new Set(drawings).size, drawings.length, "Repeated SVG path");
+  const intersections = await page.evaluate(drawings => {
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    const cells = new Map(), hits = [], close = new Map();
+    // Flatten each subpath separately. A moveto never draws a connecting line.
+    for (const [id, d] of drawings.flatMap(d => d.split(/(?=M)/)).entries()) {
+      path.setAttribute("d", d);
+      const length = path.getTotalLength(), n = Math.ceil(length / 1.5);
+      let from = path.getPointAtLength(0);
+      for (let i = 0; i < n; i++) {
+        const to = path.getPointAtLength((i + 1) * length / n);
+        const { x, y } = from, dx = to.x - x, dy = to.y - y;
+        from = to;
+        const cell = Math.floor(y / 8) * 1000 + Math.floor(x / 8);
+        for (let row = -1; row <= 1; row++) for (let col = -1; col <= 1; col++) {
+          for (const b of cells.get(cell + row * 1000 + col) ?? []) {
+            if (b.id === id && Math.abs(b.i - i) < 2) continue;
+            const det = dx * b.dy - dy * b.dx;
+            // A near-parallel retrace can look like a thick double stroke without ever crossing.
+            if (Math.abs(det) < .3 && Math.min(i, n - i - 1, b.i, b.n - b.i - 1) >= 4 &&
+                Math.hypot(b.x - x, b.y - y) < 1.6) {
+              const pair = id + "/" + b.id;
+              if (!close.has(pair)) close.set(pair, new Set());
+              close.get(pair).add(i);
+            }
+            if (!det) continue;
+            const t = ((b.x - x) * b.dy - (b.y - y) * b.dx) / det;
+            const u = ((b.x - x) * dy - (b.y - y) * dx) / det;
+            if (t < 0 || t >= 1 || u < 0 || u >= 1) continue;
+            // Two source units allow the round ends of intentional joins to meet.
+            if (Math.min(i + t, n - i - t) * length / n <= 2 ||
+                Math.min(b.i + u, b.n - b.i - u) * b.step <= 2) continue;
+            hits.push({ x, y, id, other: b.id });
+          }
+        }
+        if (!cells.has(cell)) cells.set(cell, []);
+        cells.get(cell).push({ id, i, n, step: length / n, x, y, dx, dy });
+      }
+    }
+    for (const [pair, samples] of close) if (samples.size >= 7) hits.push({ pair, count: samples.size });
+    return hits;
+  }, drawings);
+  assert.deepEqual(intersections, [], "Unexpected crossing in the portrait SVG");
   const setEntrance = async checked => {
     // The portrait mounts before DSH has restored the active workspace and its dialogs.
     await editor.waitFor();
