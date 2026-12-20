@@ -229,7 +229,7 @@ try {
     await entrance.locator("canvas[data-paper]").waitFor({ timeout: 5000 });
     await entrance.locator("svg").waitFor({ state: "attached", timeout: 5000 });
     opening = await entrance.elementHandle();
-    assert.equal(await opening.getAttribute("data-renderer"), "svg-4");
+    assert.equal(await opening.getAttribute("data-renderer"), "svg-5");
     // While the state request is paused, sample actual strokes from the worker canvas.
     await page.waitForFunction(stage => {
       const paper = stage.querySelector("canvas[data-paper]");
@@ -242,6 +242,23 @@ try {
       return count > 2800;
     }, opening, { timeout: 5000 });
     await stateRequest;
+    // A delayed session must still get the two resting eyelids, drawn off-thread.
+    await page.waitForFunction(stage => {
+      const light = stage.querySelector("canvas:not([data-paper])");
+      const ctx = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      const k = light.width / parseFloat(light.style.width);
+      const x0 = parseFloat(light.style.left), y0 = parseFloat(light.style.top);
+      return [[767, 427], [930, 380]].every(([x, y]) => {
+        ctx.clearRect(0, 0, 36, 24);
+        ctx.drawImage(light, (x - x0 - 18) * k, (y - y0 - 12) * k, 36 * k, 24 * k, 0, 0, 36, 24);
+        const data = ctx.getImageData(0, 0, 36, 24).data;
+        let bright = 0;
+        for (let i = 0; i < data.length; i += 4) if (data[i] > 180 && data[i + 3] > 140) bright++;
+        return bright > 45;
+      });
+    }, opening, { timeout: 4000 });
+    // Capture the held line art before resuming. PNG encoding can outlast the colour transition.
+    await screenshot("boot-lines", page);
     assert.equal(await entrance.getAttribute("data-phase"), "drawing");
     assert.ok(await entrance.evaluate(stage => stage.contains(document.elementFromPoint(innerWidth / 2, innerHeight / 2))));
   } finally {
@@ -313,7 +330,28 @@ try {
     return hits;
   });
   assert.deepEqual(crossings, []);
-  await screenshot("boot-lines", page);
+  await entrance.locator("g[data-face]").waitFor({ state: "attached" });
+  // Inspect the scheduled strokes without delaying colour reveal or depending on screenshot timing.
+  const drawing = await opening.evaluate(stage => {
+    const strokes = [...stage.querySelectorAll("[data-face] path")];
+    const colour = stage.querySelector("img").parentElement.getAnimations()[0];
+    const animations = strokes.map(path => path.getAnimations()[0]);
+    const start = Math.min(...animations.map(a => a.startTime));
+    return { strokes: strokes.length, colourDelay: colour.startTime - start,
+      drawn: animations.filter(a => {
+        const frames = a.effect.getKeyframes();
+        return parseFloat(frames[0].strokeDashoffset) === 1 && parseFloat(frames.at(-1).strokeDashoffset) === 0
+          && a.effect.getTiming().duration >= 200;
+      }).length,
+      stagger: Math.max(...animations.map(a => a.startTime)) - start,
+      back: [...stage.querySelectorAll("[data-ink] path")].filter(path => {
+        const bounds = path.getBBox();
+        return bounds.y > 450 && (bounds.x + bounds.width < 700 || bounds.x > 1080);
+      }).length };
+  });
+  assert.ok(drawing.strokes > 8 && drawing.strokes === drawing.drawn && drawing.stagger > 80, JSON.stringify(drawing));
+  assert.ok(drawing.colourDelay >= 39 && drawing.colourDelay <= 261 && drawing.back >= 22, JSON.stringify(drawing));
+  console.log("Progressive SVG", drawing);
   await page.waitForFunction(stage => {
     const color = stage.querySelector("img")?.parentElement;
     const opacity = color && +getComputedStyle(color).opacity;
