@@ -6,6 +6,8 @@
 | --- | --- |
 | [鲸鱼女仆·随时待命皮肤 ZIP](skin/whale-maid-ready-for-duty-current.zip) | 含经改编的汐立绘、表情差分和背景。此署名更新只改包内 `授权声明.txt`，未改原图、清单或预设数据。 |
 | [icon.png](icon.png) | 参照本皮肤鲸鱼女仆立绘重绘的插件图标剪影，并非原作原图。 |
+| [开场线稿](lib/entrance.cjs) 中的 `entranceLines` | 依照汐立绘手工描绘的 SVG 路径。开场在原画上叠加描线、光带、粒子和眼部动作。 |
+| [分层立绘](scripts/export-portrait.mjs) | 沿用汐立绘包的原画纹理，以 SVG 裁切身体、尾鳍和表情部件，保留开场描线图层。 |
 
 - **皮肤组及汐立绘包制作、发布：Rafistev**。[小黑盒汐立绘发布原帖](https://www.xiaoheihe.cn/app/bbs/link/195389905)由 Rafistev 首发；[哔哩哔哩链接](https://www.bilibili.com/opus/1264842021581881350#reply53677714)沿用包内原声明。
 - 形象二创：[ZipZipPipe](https://space.bilibili.com/4168597)。

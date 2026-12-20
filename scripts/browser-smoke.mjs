@@ -128,6 +128,8 @@ try {
   await page.getByRole("menuitem", { name: "设置" }).click();
   await page.getByText("皮肤组", { exact: true }).first().click();
   const settings = page.locator(".dshsg-page"), upload = settings.locator("input[type=file]");
+  const boot = settings.getByRole("switch", { name: "开机动画" });
+  assert.equal(await boot.count(), 0);
   await upload.setInputFiles({ name: "empty.zip", mimeType: "application/zip", buffer: Buffer.alloc(0) });
   await settings.getByText(/ZIP 文件为空/).waitFor();
   await page.evaluate(() => {
@@ -165,12 +167,320 @@ try {
   await enabled.click();
   await page.locator("body:not(.dshsg-canvas)").waitFor();
   assert.equal(await enabled.isChecked(), false);
+  await boot.waitFor();
   await enabled.click();
   await canvas.waitFor();
   assert.equal(await enabled.isChecked(), true);
+  const gaze = settings.getByRole("checkbox", { name: "目光跟随" });
+  const idle = settings.getByRole("checkbox", { name: "待机动画" });
+  const fin = settings.getByRole("checkbox", { name: "尾鳍互动" });
+  const rig = page.locator(".dshsg-backdrop__portrait-pair.is-front .dshsg-tail-anchor");
+  const entrance = page.locator(".dshsg-entrance");
+  const eyes = page.locator(".dshsg-eye-anchor canvas");
+  const breathing = page.locator(".dshsg-breath.is-front");
+  const toggle = async (input, checked) => {
+    await input.click();
+    await page.waitForFunction(([el, value]) => !el.disabled && el.checked === value, [await input.elementHandle(), checked]);
+    assert.equal(await input.isChecked(), checked);
+  };
+  const screenshotSwitch = async name => {
+    await boot.evaluate(el => Promise.all(el.getAnimations({ subtree: true }).map(a => a.finished)));
+    await screenshot(name, page);
+  };
+  await toggle(boot, false);
+  await settings.getByText(/下次打开网页时不加载开机动画/).waitFor();
+  await screenshotSwitch("entrance-off");
+  await toggle(boot, true);
+  await screenshotSwitch("entrance-on");
+  await toggle(fin, false);
+  await rig.waitFor({state:"detached"});
+  await toggle(fin, true);
+  await rig.waitFor({state:"attached"});
+  await toggle(gaze, false);
+  await toggle(idle, false);
+  await breathing.waitFor({state:"detached"});
+  assert.equal(await eyes.count(), 0);
+  await toggle(gaze, true);
+  await eyes.waitFor({state:"attached"});
+  assert.equal(await breathing.count(), 0);
+  await toggle(idle, true);
+  await breathing.waitFor();
+  await screenshot("portrait-settings", page);
   await page.keyboard.press("Escape");
   await settings.waitFor({ state: "hidden" });
   console.log("Import, cancel, export, bind, disable and re-enable passed");
+  assert.equal(await entrance.count(), 0);
+  // The first frame must be independent of the client's state request. Never let a
+  // successful fast response disguise a flash of the host's loading screen.
+  let releaseState;
+  const paused = new Promise(resolve => { releaseState = resolve; });
+  const stateRequest = page.waitForRequest("**/dsh-skin-groups/state?compact=1");
+  await page.route("**/dsh-skin-groups/state?compact=1", async route => {
+    await paused;
+    await route.fallback();
+  }, { times: 1 });
+  let opening;
+  try {
+    const response = await page.reload({ waitUntil: "commit" });
+    assert.match(await response.text(), /drawEntranceLight/);
+    await entrance.locator("svg").waitFor({ timeout: 5000 });
+    opening = await entrance.elementHandle();
+    await stateRequest;
+    assert.equal(await entrance.getAttribute("data-phase"), "drawing");
+    assert.ok(await entrance.evaluate(stage => stage.contains(document.elementFromPoint(innerWidth / 2, innerHeight / 2))));
+  } finally {
+    releaseState();
+  }
+  const effects = await entrance.evaluate(stage => ({
+    elements: stage.querySelectorAll("*").length,
+    particles: stage.querySelectorAll("svg circle").length,
+    surface: [...stage.querySelectorAll("canvas")].map(c => c.width * c.height).sort((a,b) => b - a)[0],
+  }));
+  assert.equal(effects.particles, 0, "Particles should share a canvas");
+  assert.ok(effects.elements < 200 && effects.surface > 300000 && effects.surface <= 1440 * 900,
+    "Unexpected entrance cost " + JSON.stringify(effects));
+  const beams = await entrance.locator("svg path[data-beam]").evaluateAll(paths => paths.map(path => {
+    const from = path.getPointAtLength(0);
+    const length = path.getTotalLength();
+    const to = path.getPointAtLength(length);
+    const step = path.getPointAtLength(10);
+    const matrix = path.getScreenCTM();
+    const point = from.matrixTransform(matrix);
+    const low = Math.max(...Array.from({length: 101}, (_, i) =>
+      path.getPointAtLength(length * i / 100).matrixTransform(matrix).y / innerHeight));
+    return { x: point.x * 960 / innerWidth, y: point.y * 540 / innerHeight,
+      dx: Math.sign(step.x - from.x), dy: Math.sign(step.y - from.y), end: [to.x, to.y], low };
+  }));
+  assert.deepEqual(beams.map(b => [Math.round(b.x), Math.round(b.y), b.dx, b.dy]),
+    [[0, 382, 1, -1], [960, 185, -1, 1], [0, 33, 1, 1], [960, 266, -1, 1]]);
+  assert.ok(beams.every(b => b.low < .86), "A light trail fell below the hair");
+  const seams = await entrance.locator("svg path[data-seam]").evaluateAll(paths => paths.map(path => {
+    const from = path.getPointAtLength(0), to = path.getPointAtLength(path.getTotalLength());
+    return { start: [from.x, from.y], end: [to.x, to.y] };
+  }));
+  assert.deepEqual(seams.map(s => s.start), [[512, 750], [1318, 742], [503, 569], [1293, 430]]);
+  assert.deepEqual(beams.map(b => b.end), seams.map(s => s.start));
+  assert.ok(seams.every(({ end: [x, y] }) => (x < 650 || x > 1050) && y < 610));
+  assert.equal(await breathing.count(), 0);
+  await entrance.locator("img").first().waitFor({ state: "attached" });
+  assert.ok(await opening.evaluate(el => el.isConnected && el.dataset.phase === "bound"), "Opening must not restart");
+  // Sample all four beams and their satellite strands against the actual PNG.
+  // Only the last four source pixels may touch the anti-aliased outer contour.
+  const crossings = await opening.evaluate(async el => {
+    const base = el.querySelector("img");
+    await base.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = base.naturalWidth;
+    canvas.height = base.naturalHeight;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(base, 0, 0);
+    const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const hits = [];
+    for (const beam of el.querySelectorAll("path[data-beam]")) {
+      for (const path of [...beam.parentNode.children].slice(0, 3)) {
+        const length = path.getTotalLength();
+        for (let i = 0; i < length - 4; i += 2) {
+          const { x, y } = path.getPointAtLength(i);
+          if (x < 0 || x >= canvas.width || y < 0 || y >= canvas.height) continue;
+          if (data[(Math.floor(y) * canvas.width + Math.floor(x)) * 4 + 3] > 60) {
+            hits.push([beam.dataset.beam, x, y]);
+            break;
+          }
+        }
+      }
+    }
+    return hits;
+  });
+  assert.deepEqual(crossings, []);
+  await screenshot("boot-lines", page);
+  await page.waitForTimeout(1350);
+  await screenshot("boot-color", page);
+  const registration = await page.waitForFunction(() => {
+    const stage = document.querySelector(".dshsg-entrance");
+    if (!stage) return { error: "No handoff frame" };
+    if (Number(stage.style.opacity) >= .99) return;
+    const live = document.querySelector(".dshsg-backdrop__portrait-pair.is-front").portraitBase;
+    const a = live.getBoundingClientRect(), b = stage.querySelector("img").getBoundingClientRect();
+    const scale = Math.min(a.width / live.naturalWidth, a.height / live.naturalHeight);
+    const left = live.dataset.flipped === "true" ? a.left : a.right - scale * live.naturalWidth;
+    return { delta: Math.max(Math.abs(left - b.left), Math.abs(a.bottom - b.bottom),
+      Math.abs(scale * live.naturalWidth - b.width)) };
+  }, undefined, { polling: "raf", timeout: 7000 });
+  const handoff = await registration.jsonValue();
+  assert.ok(handoff.delta < 1, "Boot alignment: " + JSON.stringify(handoff));
+  await entrance.waitFor({ state: "detached", timeout: 7500 });
+  await breathing.waitFor();
+  await screenshot("boot-end", page);
+  const setEntrance = async checked => {
+    // The portrait mounts before DSH has restored the active workspace and its dialogs.
+    await editor.waitFor();
+    await btn("账号菜单").click();
+    await page.getByRole("menuitem", { name: "设置" }).click();
+    await page.getByText("皮肤组", { exact: true }).first().click();
+    await boot.waitFor();
+    assert.equal(await boot.isChecked(), !checked);
+    await toggle(boot, checked);
+    await page.keyboard.press("Escape");
+    await settings.waitFor({ state: "hidden" });
+  };
+  await setEntrance(false);
+  const disabledPage = await page.reload({ waitUntil: "domcontentloaded" });
+  assert.doesNotMatch(await disabledPage.text(), /drawEntranceLight|__dshsgEntrance|dshsg-dusk/);
+  assert.equal(await page.evaluate(() => "__dshsgEntrance" in window), false);
+  await page.locator(".dshsg-backdrop__portrait-pair.is-front").waitFor();
+  assert.equal(await entrance.count(), 0);
+  await breathing.waitFor();
+  await setEntrance(true);
+  // A failed base image must release the screen immediately, before the safety timer.
+  const baseURL = url => url.pathname === "/dsh-skin-groups/asset" && url.searchParams.get("kind") === "base";
+  await page.route(baseURL, route => route.abort("failed"));
+  const broken = page.waitForEvent("requestfailed", request => baseURL(new URL(request.url())));
+  await page.reload({ waitUntil: "commit" });
+  await entrance.waitFor();
+  await broken;
+  await entrance.waitFor({ state: "detached", timeout: 3000 });
+  await page.unroute(baseURL);
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await page.locator(".dshsg-backdrop__portrait-pair.is-front").waitFor();
+  assert.equal(await entrance.count(), 0);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await breathing.waitFor();
+  assert.equal(await entrance.count(), 0);
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await entrance.waitFor();
+  await page.keyboard.press("Enter");
+  await entrance.waitFor({ state: "detached", timeout: 1500 });
+  await breathing.waitFor();
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await entrance.waitFor();
+  await page.mouse.click(900, 480);
+  await entrance.waitFor({ state: "detached", timeout: 1500 });
+  await editor.waitFor();
+  await breathing.waitFor();
+  console.log("Portrait entrance, reduced motion, handoff, key and click to skip passed", handoff);
+  await page.mouse.move(1790, 465);
+  await eyes.waitFor();
+  await page.waitForTimeout(450);
+  const alignment = async () => {
+    const error = await eyes.evaluate(el => {
+      const box = el.getBoundingClientRect();
+      const pair = el.closest(".dshsg-backdrop__portrait-pair");
+      const image = pair.portraitBase.portraitExpression;
+      const r = image.getBoundingClientRect();
+      // Object-fit is resolved before the parent breathes. Measure both axes independently.
+      const stretch = pair.getBoundingClientRect().height / pair.offsetHeight;
+      const scale = Math.min(r.width / image.naturalWidth, r.height / stretch / image.naturalHeight);
+      const left = image.dataset.flipped === "true" ? r.left : r.right - scale * image.naturalWidth;
+      return [box.left - left - scale * 704, box.bottom - r.bottom + scale * stretch * (3105 - 496),
+        box.width - scale * 302, box.height - scale * stretch * 190];
+    });
+    assert.ok(error.every(e => Math.abs(e) < 1), "Eye registration error: " + error);
+  };
+  await alignment();
+  // Measure the dark pupils in the actual canvas, independently of the gaze model.
+  const pupils = () => eyes.evaluate(el => [[82, 127], [226, 84]].map(([x, y]) => {
+    const row = el.getContext("2d").getImageData(x - 16, y - 4, 33, 9).data;
+    let total = 0, count = 0;
+    for (let p = 0; p < row.length; p += 4) {
+      if (row[p + 3] > 170 && row[p] < 44 && row[p + 2] < 100) {
+        total += p / 4 % 33;
+        count++;
+      }
+    }
+    return total / count;
+  }));
+  const right = await pupils();
+  await screenshot("look-right", page);
+  await page.mouse.move(10, 410);
+  await page.waitForTimeout(450);
+  const left = await pupils();
+  assert.ok(right.every((x, i) => x - left[i] > 8), "Pupil positions: " + JSON.stringify({left, right}));
+  await screenshot("look-left", page);
+  await page.evaluate(() => window.dispatchEvent(new Event("blur")));
+  await eyes.waitFor({state:"hidden"});
+  // A blink is shorter than Playwright's default locator polling interval.
+  await page.waitForFunction(() => document.querySelector(".dshsg-eye-anchor canvas")?.style.visibility === "visible",
+    undefined, { polling: "raf", timeout: 9000 });
+  await eyes.waitFor({state:"hidden",timeout:1500});
+  console.log("Eye alignment, gaze, recentering and spontaneous blink passed");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await eyes.waitFor({state:"detached"});
+  assert.equal(await rig.count(), 0);
+  assert.equal(await breathing.count(), 0);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await breathing.waitFor();
+  await eyes.waitFor({ state: "attached" });
+  await breathing.evaluate(el => {
+    const anim = el.getAnimations().find(item => item.animationName === "dshsg-breathe");
+    anim.pause();
+  });
+  const heights = [];
+  for (const offset of [0, .2, .4, .7, .94, 1]) {
+    await breathing.evaluate((el, t) => {
+      const anim = el.getAnimations().find(item => item.animationName === "dshsg-breathe");
+      anim.currentTime = anim.effect.getTiming().duration * t;
+    }, offset);
+    await screenshot("breath-" + Math.round(offset * 100), page);
+    heights.push((await breathing.boundingBox()).height);
+    await alignment();
+  }
+  assert.ok(heights[2] > heights[1] && heights[1] > heights[0] && heights[2] > heights[3] && heights[3] > heights[4]);
+  assert.equal(heights.at(-1), heights[0]);
+  await breathing.evaluate(el => el.getAnimations().find(item => item.animationName === "dshsg-breathe").play());
+  await page.setViewportSize({ width: 1120, height: 1170 });
+  await alignment();
+  await page.setViewportSize({ width: 1800, height: 960 });
+  const range = page.getByRole("slider", { name: "立绘档位" }).first();
+  // Sample both lobes, their junction, the short moving section below, and the fixed edges.
+  const vectors = await rig.locator("filter").evaluate(async filter => {
+    const image = new Image();
+    image.src = filter.querySelector("feImage").href.baseVal;
+    await image.decode();
+    const canvas = document.createElement("canvas");
+    canvas.width = image.width;
+    canvas.height = image.height;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(image, 0, 0);
+    const sample = (x, y) => [...ctx.getImageData(
+      (x - filter.x.baseVal.value) * image.width / filter.width.baseVal.value,
+      (y - filter.y.baseVal.value) * image.height / filter.height.baseVal.value, 1, 1).data].slice(0, 2);
+    return [sample(1614, 1406), sample(1640, 1560), sample(1400, 1640), sample(1490, 1730),
+      sample(1580, 1800), sample(1600, 1890), sample(1320, 1640), sample(1590, 2060)];
+  });
+  assert.ok(vectors.slice(0, 6).every(([dx, dy]) => Math.abs(dx - 128) > Math.abs(dy - 128)),
+    "The whole fluke should sway predominantly sideways");
+  assert.ok(vectors[0][0] < vectors[1][0] && vectors[1][0] < 128);
+  assert.ok(vectors[3][0] < vectors[4][0] && vectors[4][0] < vectors[5][0]);
+  assert.ok(vectors[6][0] < 60, "The lobe behind the apron must move freely");
+  assert.deepEqual(vectors[7], [128, 128], "The lower tail must stay still");
+  assert.equal(await rig.locator('g[id$="-body"]').getAttribute("filter"), null, "Keep the skirt outside the bend filter");
+  const tip = await rig.locator("svg").evaluate(el => {
+    const p = new DOMPoint(1647, 1560).matrixTransform(el.getScreenCTM());
+    return [p.x, p.y];
+  });
+  await page.mouse.move(...tip);
+  const bend = rig.locator("feDisplacementMap");
+  const swing = async threshold => page.waitForFunction(([node, n]) =>
+    Number(node.getAttribute("scale")) > n, [await bend.elementHandle(), threshold], { timeout: 1800 });
+  await swing(40);
+  await page.mouse.click(...tip);
+  await swing(145);
+  await screenshot("tail-flick", page);
+  await page.waitForFunction(node => Number(node.getAttribute("scale")) < -88,
+    await bend.elementHandle(), { timeout: 1800 });
+  await screenshot("tail-return", page);
+  assert.equal(await range.inputValue(), "0", "Tail taps must not switch expressions");
+  await rig.waitFor({ state: "hidden", timeout: 3800 });
+  assert.equal(await rig.evaluate(el => el.parentNode.portraitBase.style.clipPath), "");
+  console.log("Tail hover, tap, return and motion preference passed");
+  await range.press("ArrowRight");
+  await eyes.waitFor({state:"detached"});
+  assert.equal(await range.inputValue(), "1");
+  await range.press("ArrowLeft");
+  await eyes.waitFor({state:"attached"});
+  assert.equal(await eyes.count(), 1);
+  console.log("Motion preference, idle keyframes and expression changes passed");
   await editor.fill("检查输入区域");
   await editor.press("Enter");
   await page.getByText(reply).first().waitFor({ timeout: 35000 });
@@ -191,6 +501,37 @@ try {
       ["none", "rgba(0, 0, 0, 0)"]);
   }
   console.log("Offline turn and transparent composer passed");
+  const checkSidebar = async (name, leftOpen, rightOpen) => {
+    // Width alone doesn't detect a translated column after both sidebars hit their limits.
+    await page.waitForFunction(([leftOpen, rightOpen]) => {
+      const main = document.querySelector('[data-conversation-content][data-conversation-variant="main"]');
+      const frame = main?.closest('[class*="_frame"]');
+      const image = document.querySelector(".dshsg-backdrop__portrait-pair.is-front")?.portraitBase;
+      if (!frame || !image || !document.querySelector(".dshsg-tail-anchor")) return false;
+      const rect = main.getBoundingClientRect(), box = image.getBoundingClientRect();
+      const center = (box.left + box.right) / 2;
+      const right = parseFloat(getComputedStyle(image).getPropertyValue("--dshsg-panel-width"));
+      return (leftOpen ? rect.left > 260 : rect.left < 70)
+        && (rightOpen ? rect.right < innerWidth - 250 : rect.right >= innerWidth - 1)
+        && Math.abs(rect.right + right - innerWidth) < 1
+        && getComputedStyle(frame).backgroundColor === "rgba(0, 0, 0, 0)"
+        && center > rect.left + 24 && center < rect.right - 24;
+    }, [leftOpen, rightOpen], { timeout: 6000 });
+    await alignment();
+    await screenshot(name, page);
+  };
+  await btn("打开右侧边栏").click();
+  await checkSidebar("sidebar-both", true, true);
+  await btn("收起侧边栏").click();
+  await checkSidebar("sidebar-right", false, true);
+  await btn("打开侧边栏").click();
+  await page.setViewportSize({ width: 1250, height: 960 });
+  await checkSidebar("sidebar-narrow", true, true);
+  await btn("收起右侧边栏").click();
+  await checkSidebar("sidebar-restored", true, false);
+  await page.setViewportSize({ width: 1800, height: 960 });
+  await checkSidebar("sidebar-wide", true, false);
+  console.log("Left and right sidebar toggles, narrow window and portrait restoration passed");
   for (const [name, key] of [["插件", "plugins"], ["自动化任务", "schedule"], ...(campus ? [["清华校园", "campus"]] : [])]) {
     await btn(name).click();
     const panel = page.locator("[data-global-panel]");

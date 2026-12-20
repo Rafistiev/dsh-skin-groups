@@ -46,6 +46,7 @@
     "lib/brand-calendar.js",
     "lib/brand-config.js",
     "lib/client.js",
+    "lib/entrance.cjs",
     "lib/headpat-reports.js",
     "lib/image-preflight.js",
     "lib/index.js",
