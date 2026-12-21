@@ -13,7 +13,8 @@
   ],
   "type": "module",
   "scripts": {
-    "test": "node --test scripts/test-brand-client.mjs scripts/test-brand-calendar.mjs scripts/test-brand-package.mjs"
+    "test": "node --test scripts/test-brand-client.mjs scripts/test-brand-calendar.mjs scripts/test-brand-package.mjs scripts/test-store.mjs scripts/test-zip.mjs",
+    "benchmark": "node --expose-gc scripts/benchmark.mjs"
   },
   "license": "SEE LICENSE IN LICENSE",
   "engines": {
@@ -43,7 +44,6 @@
     "icon.png",
     "lib/auto-scene.js",
     "lib/brand-calendar.js",
-    "lib/brand-client.js",
     "lib/brand-config.js",
     "lib/client.js",
     "lib/headpat-reports.js",
