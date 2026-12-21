@@ -274,7 +274,7 @@ v2未知顶层字段拒绝导入；自定义元数据放在 `extensions` 对象�
 | --- | --- |
 | layout | flipped布尔值 |
 | portrait、portraitFlipped | scale 0.2–2；offsetX／offsetY ±400整数px |
-| portraitTiming | fadeMs 为 0–60000 的整数毫秒，entrance（开机动画）、gaze（目光跟随）、tail（尾鳍互动）和 idle（待机动画）为可选布尔值 |
+| portraitTiming | fadeMs 0–60000整数ms |
 | chatPortraitMask | enabled 布尔；threshold（渐变宽度）和 opacity（立绘保留不透明度）为 0–100 的整数百分比；默认关闭 |
 | chatTextPlate | enabled 布尔；color 为 #RRGGBB；opacity 为 0–100 的整数百分比；默认关闭 |
 | background | light／dark为合法0-based背景索引，alpha 0–100，enabled布尔值 |
@@ -282,17 +282,11 @@ v2未知顶层字段拒绝导入；自定义元数据放在 `extensions` 对象�
 | blur、blurFlipped | amount 0–100 |
 | sceneRules | 原有自动规则数组；文件须属于表情集，条件及阈值不得重复 |
 
-立绘互动的四个开关默认开启，仅适配示例组 `whale-maid-ready-for-duty` 的 1724 × 3105 分层素材。开场使用客户端内置 SVG 路径，不从 ZIP 执行脚本或加载动画。日常表情会在开场睁眼，其他表情保留原画。尾鳍跟随鼠标掠过与点击进行摆动，只有同时打开 tail 和 idle 才有待机摆尾。
-
 正常／反转分别保存构图，背景选择和Alpha共用。反转构图未声明时沿用对称与+200px回退。
 作者可显式声明增强规则，由现有自动切换开关控制；未安装工具对应的规则不触发。
 包不能开启全局权限、改变锁定、默认组或预设绑定。
 
 ### 动画数据
-
-随附鲸鱼女仆皮肤的「立绘互动」默认开启，可在设置中分别关闭目光跟随或待机动画。鼠标停留约 3.8 秒后视线回正，移出窗口或失焦时提前回正。呼吸周期为 5.2 秒，适合眨眼的表情会间隔约 3.2–6.7 秒眨眼一次。减少动态效果、隐藏角色或切到后台会暂停这些动作。
-
-眼部区域按原包 1724 × 3105 分层 PNG 标定。闭眼笑与星星眼保持原有眼神，侧视与半闭眼缩短行程。缺少闭眼图时跳过眨眼，未标定的其他皮肤保持原状。动作不改动素材、档位和会话记录。导出当前设置会包含用户改过的开关，旧版插件可能拒绝这些新增字段。需要与旧版交换素材时可导出作者原包。
 
 `effects` 可含contextMs、backgroundMs、colorMs（0–60000整数ms），fullTransition（underlay／crossfade／swap），
 layerTransition（swap／fade-through），retreat（exitMs／enterMs：0–60000整数，margin：0–1024px，easing）。
