@@ -21,8 +21,9 @@ $("again").onclick=()=>life.tilt?.();
 $("scene").onchange=e=>life.change?.(image,e.target.value);
 $("acting").onclick=e=>{
  if(!e.target.dataset.cue) return;
- const [expression,pose]=e.target.dataset.cue.split(" ");
- life.perform?.({expression,pose,durationMs:1800});
+ const [first,second]=e.target.dataset.cue.split(" ");
+ const pose=second||first;
+ life.perform?.({expression:second?first:undefined,pose,durationMs:pose==="read"?2800:1800});
 };
 for(const mode of ["zoom","full"])$(mode).onclick=()=>{pair.parentElement.classList.toggle("full",mode==="full");for(const key of ["zoom","full"])$(key).setAttribute("aria-pressed",key===mode)};
 $("vowels").onclick=e=>{if(e.target.matches("button"))life.say?.(e.target.textContent,820)};

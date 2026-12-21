@@ -12,12 +12,13 @@ const {faces,restingFace}=structuredClone(controls);
 export const expressions=Object.keys(faces);
 // Sparse weights keep the two phases independent, including when a cue
 // is interrupted. Eye weights drive the brow and eye socket controls.
-const drawings={delighted:"smile",winkLeft:"normal",winkRight:"normal",pout:"pouting",neutral:"normal"};
+const drawings={bright:"normal",delighted:"smile",winkLeft:"normal",winkRight:"normal",pout:"pouting",neutral:"normal"};
 for (const name of expressions) {
   const i=portraitKeys.indexOf(drawings[name]||name);
   faces[name]={...restingFace,...faces[name],["eye"+i]:1};
-  if (!drawings[name]) faces[name]["lip"+i]=1;
+  if (!drawings[name]) faces[name]["lip"+(name==="normal"?2:i)]=1;
 }
+faces.bright.lip0=1;
 restingFace.eye0=restingFace.lip2=1;
 // Eyes lead the lips. Blush and shadow settle last. Interruption samples
 // the current value of each channel, even halfway through a reaction.
@@ -38,7 +39,8 @@ function blendFace(from,to,t) {
   }
   return out;
 }
-export const poses=["tilt","nod","shake","lookLeft","lookRight","upright"];
+const reactions={think:"normal",read:"normal",answer:"bright",correct:"puzzled",praise:"shy"};
+export const poses=["tilt","nod","shake","lookLeft","lookRight","upright",...Object.keys(reactions)];
 export function actingCue({expression,pose,durationMs=1800}) {
   if ((expression===undefined && pose===undefined) ||
       (expression!==undefined && !expressions.includes(expression)) ||
@@ -80,6 +82,13 @@ export class Temper {
     this.idle=idle;
     this.gaze=gaze;
     this.lastMove=now;
+    this.tracking=0;
+    this.caughtAt=this.interruptedAt=-Infinity;
+    this.catches=0;
+    this.away=1;
+    this.hasTarget=false;
+    this.peekWeight=this.pressure=0;
+    this.peekUntil=-Infinity;
     this.lastTouch=this.protect=this.rough=this.lastClosure=-Infinity;
     this.cheeks={L:new Cheek(),R:new Cheek()};
     this.guardFrom=this.roughFrom=0;
@@ -122,11 +131,12 @@ export class Temper {
   }
 
   // Temporary model cues do not synthesize pointers or modify touch history.
-  perform(cue,now) {
+  perform(cue,now,automatic=false) {
     const action=actingCue(cue);
     if (!action) return false;
     // A new cue can redirect a gesture partway through its release.
-    this.action={...action,start:now,from:this.acting(now) || {face:this.portrait(now)}};
+    this.peekUntil=-Infinity;
+    this.action={...action,automatic,start:now,from:this.acting(now) || {face:this.portrait(now)}};
     return true;
   }
 
@@ -142,15 +152,28 @@ export class Temper {
     const beat=clamp((elapsed-55)/Math.min(pose==="shake"?1350:990,durationMs*.86),0,1);
     const wink=pulse(elapsed,130,310,Math.min(durationMs,530));
     const scene=this.portrait(now);
+    const thinking=pose==="think",reading=pose==="read",answer=pose==="answer";
+    const praise=pose==="praise",correct=pose==="correct";
+    const progress=clamp(elapsed/durationMs,0,1);
+    const nod=Math.sin(beat*Math.PI)**2;
+    // Let custom expression rules keep the face during tool and reasoning activity.
+    const key=expression || (action.automatic && (thinking || reading) ? null : reactions[pose]);
+    const base=key ? faces[key] : scene;
+    const target=!expression && correct ? blendFace(base,faces.normal,smooth((progress-.25)/.38)) : base;
     return {
-      face:blendFace(scene,blendFace(from.face,expression?faces[expression]:scene,blend),release),
+      face:blendFace(scene,blendFace(from.face,target,blend),release),
+      lift:mix("lift",praise?.86:answer?.68:thinking?.18:0),
+      fin:mix("fin",(praise?115:answer?74:thinking?34:0)*Math.sin(elapsed*.005)),
+      scan:mix("scan",reading?.66*Math.sin(elapsed*.009):thinking?.37:0),
+      brow:mix("brow",thinking?-.52:answer?.5:correct?.55:0),
       winkL:mix("winkL",expression==="winkRight"?wink:0),
       winkR:mix("winkR",expression==="winkLeft"?wink:0),
       center:mix("center",pose?1:0),
-      tilt:mix("tilt",pose==="tilt"?1:0),
+      tilt:mix("tilt",pose==="tilt"?1:praise?.42:thinking?.15:0),
       yaw:mix("yaw",pose==="lookLeft" ? -.82 : pose==="lookRight" ? .82 :
-        pose==="shake" ? .94*Math.sin(beat*2*Math.PI) : 0),
-      pitch:mix("pitch",pose==="nod" ? -.98*Math.sin(beat*Math.PI)**2 : 0)
+        pose==="shake" ? .94*Math.sin(beat*2*Math.PI) : praise?-.53:correct?.38*nod:0),
+      pitch:mix("pitch",pose==="nod"?-.98*nod:thinking?.52:reading?-.21-.09*Math.sin(elapsed*.005):
+        answer?-.65*nod:correct?-.57*smooth((progress-.23)/.27):praise?-.28:0)
     };
   }
 
@@ -193,8 +216,21 @@ export class Temper {
   guard(now) { return pulse(now-this.protect,110,250,490,this.guardFrom); }
   protest(now) { return pulse(now-this.rough,125,645,1380,this.roughFrom); }
 
-  aim(x,y,now,zone) {
+  aim(x,y,now,zone,near=false) {
+    // Keep a short window for a pointer travelling from an icon to the face.
+    if (this.peekWeight>.18) {
+      this.peekUntil=now+520;
+      this.away=-(Math.sign(this.targetX)||1);
+    }
+    if (now<this.peekUntil && (near || zone==="hair" || zone==="L" || zone==="R") &&
+        !this.action && !this.drag && now>this.ignoreUntil) {
+      this.catches=now-this.caughtAt<27000?Math.min(3,this.catches+1):1;
+      this.caughtAt=now;
+      this.peekUntil=-Infinity;
+    }
+    this.peekWeight=0;
     this.targetX=clamp(x); this.targetY=clamp(y); this.lastMove=now;
+    this.hasTarget=Math.hypot(x,y)>.025;
     if (zone==="hair" && this.hover!=="hair" && now<this.memoryUntil && now>this.ignoreUntil && !this.drag) {
       this.guardFrom=this.guard(now);
       this.protect=now;
@@ -217,7 +253,10 @@ export class Temper {
 
   begin(zone,x,y,now) {
     if (!zone || this.drag || now<this.ignoreUntil) return false;
-    if (this.action) this.perform({expression:"neutral",durationMs:600},now);
+    // A gesture borrows the pose. The cue keeps its original expiry.
+    this.interruptedAt=now;
+    this.peekUntil=-Infinity;
+    this.peekWeight=0;
     this.drag={zone,x,y,lastX:x,lastY:y,time:now,path:0,fast:0,direction:0};
     if (zone==="R" || zone==="L") {
       this.cheeks[zone].press(now);
@@ -271,8 +310,15 @@ export class Temper {
     const t=(now-this.start)/1000, quiet=now-this.lastMove;
     const ignore=pulse(now-this.ignoreUntil+3400,160,2780,3400);
     const peek=pulse(now-this.ignoreUntil,360,960,1890);
-    const curious=this.idle && quiet>4800 && now-this.ignoreUntil>2200 ? pulse((quiet-4800)%11800,370,1000,1900) : 0;
-    const attention=this.gaze ? Math.max(smooth((3700-quiet)/750),curious,peek) : 0;
+    const since=now-this.caughtAt;
+    const startled=pulse(since,125,520,1140);
+    const shy=this.catches>=2?pulse(since,240,1030,1840):0;
+    const free=this.gaze && this.idle && this.hasTarget && !this.drag && !this.action &&
+      quiet>4900 && now-this.lastTouch>4300 && now-this.ignoreUntil>2200 && now-this.tiltAt>2300;
+    const cycle=free?(quiet-4900)%11800:-1;
+    const curious=this.peekWeight=cycle<0?0:pulse(cycle,240,1520,2240);
+    const follow=cycle<0?0:pulse(cycle-420,540,1280,1850);
+    const attention=this.gaze && this.hasTarget ? Math.max(smooth((3700-quiet)/750),curious,peek) : 0;
     const guard=this.guard(now), annoyed=this.protest(now);
     const pokeR=this.cheeks.R.pressure(now), pokeL=this.cheeks.L.pressure(now);
     const poke=Math.max(pokeL,pokeR);
@@ -281,34 +327,40 @@ export class Temper {
     if (!held) this.pleasure*=Math.exp(-dt*2.3);
     const content=this.calm=ease(this.calm,this.pleasure,16,dt);
     const cue=this.acting(now);
-    const face=cue?.face||this.portrait(now);
-    const track=attention*(1-(cue?.center||0));
-    const focus=1-(cue?.center||0);
-    const attentionScale=1-face.daze;
-    const aimX=clamp(this.targetX*track*attentionScale+(cue?.yaw||0))*(1-ignore)+this.avert*ignore;
-    const aimY=clamp(this.targetY*track*attentionScale+(cue?.pitch||0))*(1-ignore)+.34*ignore;
+    this.pressure=ease(this.pressure,d?1:0,d?28:9,dt);
+    const interrupt=Math.max(poke,content,annoyed,ignore,startled,shy,
+      pulse(now-this.interruptedAt,95,310,700),this.pressure);
+    const control=1-interrupt;
+    const face=cue?blendFace(this.portrait(now),cue.face,control):this.portrait(now);
+    const focus=1-(cue?.center||0)*control;
+    const track=attention*focus*(1-face.daze)*(1-startled)*(1-shy);
+    const aimX=clamp(this.targetX*track+(cue?.yaw||0)*control+.91*this.away*startled)*(1-ignore)+this.avert*ignore;
+    const aimY=clamp(this.targetY*track+(cue?.pitch||0)*control-.35*shy)*(1-ignore)+.34*ignore;
+    this.tracking=ease(this.tracking,Math.max(track,startled,ignore,1-focus),19,dt);
     const elapsed=now-this.tiltAt;
     const request=this.tiltWeight=(this.tiltFrom+(1-this.tiltFrom)*smooth(elapsed/425))*smooth((1420-elapsed)/540);
     const glance=pulse(elapsed,390,880,1410);
-    this.eyeX=ease(this.eyeX,aimX,21,dt);
+    this.eyeX=ease(this.eyeX,clamp(aimX+(cue?.scan||0)*control),21,dt);
     this.eyeY=ease(this.eyeY,clamp(aimY+face.lookY*focus),19,dt);
-    this.headX=this.turnX.step(aimX*(peek ? .18 : .76)*(1-.46*glance),dt,11,.91);
-    this.headY=this.turnY.step(aimY*.63+.1*glance,dt,10,.92);
+    const headFollow=cycle>=0?.59*follow:peek?.18:1;
+    this.headX=this.turnX.step(aimX*headFollow*.76*(1-.46*glance),dt,11,.91);
+    this.headY=this.turnY.step(aimY*headFollow*.63+.1*glance,dt,10,.92);
     const resting=this.idle ? .008*Math.sin(t*1.08)+.008*Math.sin(t*.63) : 0;
     const neutral=resting+.069*this.headX+.1*this.lean*content-.064*annoyed;
-    const baseRoll=neutral*focus+.065*(cue?.yaw||0);
-    const tilt=baseRoll+(-.309-baseRoll)*Math.max(request,cue?.tilt||0);
+    const baseRoll=neutral*focus+.065*(cue?.yaw||0)*control-.063*shy;
+    const tilt=baseRoll+(-.309-baseRoll)*Math.max(request,(cue?.tilt||0)*control);
     this.roll=clamp(this.neck.step(tilt,dt,8.9,.82),-.32,.18);
     // Start with the fringe at rest. Carry its velocity
     // through reversals, including another tilt before the tips settle.
     const drapeRoll=this.drape.step(this.roll,dt,13,.77);
-    this.x=ease(this.x,content*this.lean*12+this.headX*4+12*(cue?.yaw||0),7,dt);
-    this.y=ease(this.y,annoyed*5+content*4-19*(cue?.pitch||0),10,dt);
+    this.x=ease(this.x,content*this.lean*12+this.headX*4+12*(cue?.yaw||0)*control,7,dt);
+    this.y=ease(this.y,annoyed*5+content*4-19*(cue?.pitch||0)*control,10,dt);
     const s=this.springs;
     const tuft=d?.zone==="tuft", fin=d?.zone==="fin";
     const tuftX=s.tuftX.step(tuft?clamp((d.lastX-d.x)/.61,-200,200):0,dt,tuft?34:18,tuft ? .76 : .25);
     const tuftY=s.tuftY.step(tuft?clamp((d.lastY-d.y)/.61,-128,91):0,dt,tuft?32:16,tuft ? .8 : .28);
-    const bend=s.fin.step(fin?clamp((d.offset||0)+(d.lastX-d.x)*2.45,-203,203):0,dt,fin?31:13,fin ? .8 : .33);
+    const wave=(cue?.fin||0)*control;
+    const bend=s.fin.step(fin?clamp((d.offset||0)+(d.lastX-d.x)*2.45,-203,203):wave,dt,fin?31:13,fin ? .8 : .33);
     const swing=s.fringe.step(clamp(-this.turnX.speed*.082-this.neck.speed*.44),dt,15,.43);
     // Each side trails the temples with a slightly different period.
     const pull=clamp(.55*swing-.10*this.turnX.speed-.50*this.neck.speed);
@@ -321,7 +373,7 @@ export class Temper {
     if (a) weights["turn"+a+",0"]=u*(1-v);
     if (b) weights["turn0,"+b]=(1-u)*v;
     if (a && b) weights["turn"+a+","+b]=u*v;
-    axis("lookX",this.eyeX*.73); axis("lookY",this.eyeY*.58);
+    axis("lookX",this.eyeX); axis("lookY",this.eyeY*.68);
     axis("tuft",tuftX/190+swing+(this.idle ? .17*Math.sin(t*2.6):0));
     axis("hair",swing+(this.idle ? .12*Math.sin(1.72*t):0));
     this.articulate(now);
@@ -336,11 +388,13 @@ export class Temper {
     weights.open=weights.emotion*face.height/43;
     for(const k of ["width","height","lift","round","teeth","iris","wide","blush","star","shade","slant","daze"]) weights[k]=face[k];
     weights.sparkle=face.star*(this.idle ? .5+.5*Math.sin(7.5*t) : .5);
-    weights.glance=face.glance;
-    // The source looks slightly to the right. A directed gaze takes precedence.
-    weights.artLook=focus*16*(1-ignore);
+    weights.glance=face.glance*(1-this.tracking);
+    // The painted gaze is a resting offset, never a bias on a target.
+    weights.artLook=focus*16*(1-this.tracking)*(1-ignore);
+    weights.earLift=(cue?.lift||0)*control+.29*curious-.32*shy;
+    weights.blush=Math.max(weights.blush,1.72*shy+.36*startled);
     const lift=.32*weights.A+.17*weights.E+.29*weights.O-.12*weights.U;
-    const response=lift+.78*content-.92*Math.max(annoyed,ignore)+.4*poke+.28*glance;
+    const response=lift+.78*content-.92*Math.max(annoyed,ignore)+.4*poke+.28*glance+(cue?.brow||0)*control+.47*startled+.24*curious;
     this.browMotion=ease(this.browMotion,clamp(response),15,dt);
     this.brow=ease(this.brow,clamp(face.brow+response),15,dt);
     axis("brow",this.brow);
@@ -358,7 +412,7 @@ export class Temper {
     for (const side of ["L","R"]) {
       const pressure=side==="R"?pokeR:pokeL;
       const blinkAmount=Math.max(blink,squint,guard*.88,relaxed,Math.max(ignore,annoyed)*(side==="R"?.38:.43),
-        cue?.["wink"+side]||0,
+        (cue?.["wink"+side]||0)*control,shy*pulse(since,330,720,1040),
         pressure*.98,poke*.085,ignore*.22);
       // Independent blink and expression inputs share one lid displacement.
       weights["blink"+side]=blinkAmount;
@@ -366,7 +420,7 @@ export class Temper {
       weights["half"+side]=1-Math.abs(2*close-1);
       weights["shut"+side]=Math.max(0,2*close-1);
     }
-    return {weights,yaw:this.headX,pitch:this.headY,roll:this.roll,x:this.x,y:this.y,tuftX,tuftY,puff:Math.max(ignore,face.pout),bend,content,
+    return {weights,yaw:this.headX,pitch:this.headY,roll:this.roll,x:this.x,y:this.y,tuftX,tuftY,puff:Math.max(ignore,face.pout),bend,wave,content,
       pokeR,pokeL,curlLeft,curlRight,drapeRoll};
   }
 }

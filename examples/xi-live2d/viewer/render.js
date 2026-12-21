@@ -38,6 +38,7 @@ uniform vec4 pose;
 uniform vec4 touch;
 uniform vec4 face; // cheek lift, eye opening, iris scale, nose lift
 uniform float pupilDrop;
+uniform float earLift;
 uniform vec4 lidShape;
 uniform vec4 eyeKey; // horizontal and vertical iris scale, gaze, lid length
 uniform vec4 eyelids; // happy arch on each side, socket height, lash angle
@@ -156,6 +157,8 @@ void main() {
       rigid+=part==2?mix(vec2(21.,-9.),vec2(25.,-22.),leaf)
                     :mix(vec2(-21.,25.),vec2(18.,87.),leaf);
       rigid.y+=(pose.x+.314)*leaf*(part==2?65.:-98.);
+      rigid.y-=earLift*leaf*23.;
+      rigid.x-=sign(rigid.x)*earLift*leaf*5.;
     } else if(part==0 || (part>=32 && part<=34)) {
       rigid=crown(part==33?d+vec2(840.,1056.):point,part);
     } else if(part>=15 && part<=28) {
@@ -377,11 +380,27 @@ function shoulders(base, sheet) {
   c.translate(0,-330);
   c.save();
   c.clip(new Path2D("M0 580 H655 L686 606 L734 620 L748 727 H1120 L1126 625 V491 H1724 V770 H0Z"));
-  c.drawImage(base,0,0);
+  c.drawImage(base,0,base instanceof ImageBitmap ? 330 : 0);
   c.restore();
   c.drawImage(sheet,0,4,600,420,600,330,600,420);
   c.drawImage(sheet,0,432,600,420,600,330,600,420);
   return body;
+}
+
+// Drawing the full PNG into a second canvas may force a synchronous decode.
+// Use only the same-origin cached bytes. A cache miss must not redownload it.
+export async function shoulderCrop(base,signal) {
+  const src=base.currentSrc || base.src;
+  if (!src || (!src.startsWith("data:image/png;") && !base.dataset.baseUrl)) return;
+  try {
+    const options=src.startsWith("data:") ? {signal} : {signal,cache:"only-if-cached",mode:"same-origin"};
+    const res=await fetch(src,options);
+    if (!res.ok) return;
+    return await createImageBitmap(await res.blob(),0,330,1724,432,{premultiplyAlpha:"premultiply"});
+  } catch (error) {
+    // Missing HTTP cache entries reject with TypeError in Chromium.
+    if (!signal.aborted && !(error instanceof TypeError)) console.warn("肩部预解码失败，沿用原图",error);
+  }
 }
 
 async function resource(file, signal) {
@@ -438,25 +457,56 @@ export async function loadHead(signal) {
   }
 }
 
-export function createRenderer(canvas, base, {meshes,atlas,layers:sheetAtlas,ink}) {
+function compileHead(canvas) {
   const gl = canvas.getContext("webgl2",{alpha:true,stencil:true,premultipliedAlpha:true,antialias:true});
   if (!gl || !gl.getContextAttributes().stencil) throw Error("WebGL2 stencil unavailable");
   const program = gl.createProgram();
   for (const [type,source] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]) {
     const shader = gl.createShader(type);
     gl.shaderSource(shader,source); gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
     gl.attachShader(program,shader); gl.deleteShader(shader);
   }
   gl.linkProgram(program);
-  if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+  return {gl,program};
+}
+
+// Start the driver and decoding in parallel. Only one owner (opening or
+// live portrait) holds the work, including on skip, abort and load failure.
+export function prepareHead() {
+  const canvas=document.createElement("canvas");
+  const compiled=compileHead(canvas);
+  const {gl,program}=compiled;
+  const ac=new AbortController();
+  const parallel=gl.getExtension("KHR_parallel_shader_compile");
+  const pending=loadHead(ac.signal).then(async head=>{
+    while(parallel && !ac.signal.aborted && !gl.isContextLost() &&
+          !gl.getProgramParameter(program,parallel.COMPLETION_STATUS_KHR)) {
+      await new Promise(resolve=>setTimeout(resolve,12));
+    }
+    return head;
+  });
+  // Keep a failed warm-up observable until the portrait takes ownership.
+  const result=pending.then(head=>({head}),error=>({error}));
+  return {canvas,compiled,pending:result,dispose(){
+    ac.abort();
+    result.then(({head})=>head?.close());
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+  }};
+}
+
+export function createRenderer(canvas, base, {meshes,atlas,layers:sheetAtlas,ink}, compiled=compileHead(canvas)) {
+  const {gl,program}=compiled;
+  if (!gl.getProgramParameter(program,gl.LINK_STATUS)) {
+    const logs=(gl.getAttachedShaders(program)||[]).map(shader=>gl.getShaderInfoLog(shader));
+    throw Error([gl.getProgramInfoLog(program),...logs].filter(Boolean).join("\n")||"WebGL link failed");
+  }
   gl.useProgram(program);
   gl.enable(gl.BLEND);
   gl.blendFunc(gl.ONE,gl.ONE_MINUS_SRC_ALPHA);
   gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);
   const loc = name => gl.getUniformLocation(program,name);
   const face=loc("face"), mood=loc("mood"), eyelids=loc("eyelids"), accent=loc("accent");
-  const eyeKey=loc("eyeKey");
+  const eyeKey=loc("eyeKey"),earLift=loc("earLift");
   const hairMotion=loc("hairMotion"), curls=loc("curls");
   const browEnds=loc("browEnds"),browCurve=loc("browCurve"),browMotion=loc("browMotion");
   const lips=loc("lips"), expression=loc("expression");
@@ -532,6 +582,7 @@ export function createRenderer(canvas, base, {meshes,atlas,layers:sheetAtlas,ink
     // Half-lidded expressions follow the lid with the pupil. Blinks
     // alone must not shift either pupil when they open again.
     gl.uniform1f(pupilDrop,lid[4]);
+    gl.uniform1f(earLift,weights.earLift||0);
     gl.uniform4f(eyeKey,.866-.143*aside-.08*startle,1.04+.31*shock+.075*startle,
       weights.artLook||0,lid[5]+.055*(weights.eye1||0));
     gl.uniform4f(eyelids,lift*(weights.shutR||0),lift*(weights.shutL||0),height,weights.slant||0);
