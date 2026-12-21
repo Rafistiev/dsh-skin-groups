@@ -3,10 +3,13 @@ import { createRenderer, prepareHead, portraitHeight, shoulderCrop } from "./ren
 
 // A completed pointer gesture yields one event, independent of pointermove rate.
 // Directions are screen-relative (the model's right cheek is on our left).
-export function touchAction(d) {
+export function touchAction(d,now) {
   if (!d || d.cancelled) return;
   const tap=d.path<10;
-  if (d.zone==="hair") return tap?"head":d.rub?"rub":d.stroke?"stroke":"brush";
+  if (d.zone==="hair") {
+    if (tap) return now-d.start>=680?"hold":"head";
+    return d.rub?"rub":d.stroke?"stroke":"brush";
+  }
   if (d.zone==="L" || d.zone==="R") return d.zone==="R"?"cheekLeft":"cheekRight";
   if (d.zone==="fin" || d.zone==="tuft") {
     if (tap) return d.zone;
@@ -95,13 +98,13 @@ export async function mount(controller, life, signal, fail) {
     const action=pose.end();
     // Annoyance ends the local drag immediately. Preserve the final contact
     // but never count an aborted pointer or a synthetic tilt.
-    const kind=e.type==="pointerup" && touchAction(action||press.gesture);
-    if(kind) controller.recordTouch?.(kind,press.sessionId);
-    if(kind==="head" && performance.now()>=pose.ignoreUntil) {
-      pose.say("A",260,performance.now());
-      pose.annoy(performance.now(),.86);
+    const now=performance.now();
+    const kind=e.type==="pointerup" && touchAction(action||press.gesture,now);
+    if(kind) {
+      const reaction=pose.respond(kind,action||press.gesture,now);
+      controller.recordTouch?.(kind,press.sessionId,reaction);
+      if(kind==="fin") pose.springs.fin.speed=1270;
     }
-    if(action?.zone==="fin" && action.path<9) pose.springs.fin.speed=1270;
     press=null;
     wake();
   };
@@ -151,7 +154,7 @@ export async function mount(controller, life, signal, fail) {
       }
       const shift=state.content*pose.lean*6;
       pair.style.translate=Math.abs(shift)>.02 ? shift+"px 0" : "";
-      const active=press || ownsFin || pose.action || time<actingUntil || time-pose.faceAt<900 || time-pose.tiltAt<2550 || time<pose.until+570 ||
+      const active=press || ownsFin || pose.action || pose.reply || time<actingUntil || time-pose.faceAt<900 || time-pose.tiltAt<2550 || time<pose.until+570 ||
         (gaze && (time-pose.lastMove<4200 || pose.peekWeight>0 || time-pose.caughtAt<2100)) || time-pose.lastTouch<2100 || time<pose.ignoreUntil+2300 ||
         time-pose.rough<1850 || Math.abs(state.tuftX)+Math.abs(state.tuftY)>.1 ||
         Math.max(Math.abs(state.curlLeft),Math.abs(state.curlRight))>.008 ||
@@ -219,7 +222,7 @@ export async function mount(controller, life, signal, fail) {
       pose.drag.offset=pose.springs.fin.value;
       ownsFin=true;
     }
-    press={id:e.pointerId,gesture:pose.drag||{zone,path:0},sessionId:controller.sessionId?.()};
+    press={id:e.pointerId,gesture:pose.drag||{zone,path:0,x,y},sessionId:controller.sessionId?.()};
     wake();
   },events);
   window.addEventListener("pointermove",e=>{
@@ -279,10 +282,9 @@ export async function mount(controller, life, signal, fail) {
   };
   life.resetAction=()=>{
     phase="";
-    pose.action=null;
-    pose.caughtAt=pose.peekUntil=-Infinity;
-    pose.catches=pose.peekWeight=0;
-    pose.aim(0,0,performance.now());
+    press=null;
+    life.consumed=false;
+    pose.resetInteraction(performance.now());
     actingUntil=performance.now()+1000;
     wake();
   };

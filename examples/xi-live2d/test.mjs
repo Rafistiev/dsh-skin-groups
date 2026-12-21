@@ -395,6 +395,8 @@ test("agent cues are bounded, interruptible and independent of the mouse and vis
 
 test("a complete gesture gets one screen-relative label, cancellation gets none",()=>{
   assert.equal(touchAction({zone:"hair",path:0}),"head");
+  assert.equal(touchAction({zone:"hair",path:2,start:10},720),"hold");
+  assert.equal(touchAction({zone:"hair",path:2,start:10},580),"head");
   assert.equal(touchAction({zone:"hair",path:36,stroke:true}),"stroke");
   assert.equal(touchAction({zone:"hair",path:58,stroke:true,rub:true}),"rub");
   assert.equal(touchAction({zone:"hair",path:500,cancelled:true}),undefined);
@@ -451,6 +453,133 @@ test("performance cues yield to a sustained gesture without cancelling or extend
     const end=run(p,2160,3050);
     assert.equal(p.action,null);
     assert.equal(mouthShape(end.weights).height,0);
+  }
+});
+
+function gesture(p,zone,t,steps=[],hold=70){
+  assert.ok(p.begin(zone,zone==="L"?1000:800,220,t));
+  const contact=p.drag || {zone,path:0,start:t};
+  let at=t;
+  for(const [x,y,ms] of steps){
+    run(p,at,at+ms);
+    at+=ms;
+    p.move(x,y,at);
+  }
+  run(p,at,at+hold);
+  // As in live.js, the final press can end the drag on pointerdown.
+  const d=p.end() || contact;
+  return p.respond(touchAction(d,at+hold),d,at+hold);
+}
+const smoothStroke=[[805,254,120],[810,308,142],[815,350,96]];
+const ruffle=[[950,224,47],[788,224,48]];
+
+test("the same cheek distinguishes surprise, play, irritation, attention and affection",()=>{
+  const p=fresh();
+  assert.equal(gesture(p,"R",0),"startled");
+  assert.equal(gesture(p,"L",780),"teasing");
+  const wink=run(p,850,1150);
+  assert.ok(wink.weights.shutL>.9 && wink.weights.shutR<.1);
+  assert.equal(gesture(p,"L",1450),"pout");
+  assert.ok(run(p,1520,1840).puff>.9);
+  p.resetInteraction(2100);
+  p.perform({pose:"read",durationMs:3300},2200);
+  assert.equal(gesture(p,"R",2550),"distracted");
+  p.resetInteraction(2800);
+  assert.equal(gesture(p,"hair",3100,smoothStroke),"nestle");
+  assert.equal(gesture(p,"R",4600),"bashful");
+  assert.ok(run(p,4670,5130).weights.blush>1.4);
+  assert.equal(gesture(p,"R",21000),"startled");
+});
+
+test("ruffling, reconciling, repeated kindness and a sustained hold leave different memories",()=>{
+  const p=fresh();
+  assert.equal(gesture(p,"hair",0,ruffle),"wary");
+  assert.ok(p.memoryUntil>7000);
+  assert.equal(gesture(p,"hair",1700,smoothStroke),"relieved");
+  assert.ok(p.memoryUntil<2100 && p.irritation===0);
+  assert.ok(run(p,2128,2440).weights.eye8>.9);
+  assert.ok(run(p,2440,3500).weights.eye1>.9);
+  assert.equal(gesture(p,"hair",4000,smoothStroke),"delighted");
+  assert.ok(run(p,4428,5000).weights.star>.95);
+  assert.equal(gesture(p,"hair",6900,smoothStroke),"sleepy");
+  assert.ok(run(p,7328,7740).weights.eye11>.95);
+  assert.equal(gesture(p,"hair",29000,[],1050),"nestle");
+  assert.equal(gesture(p,"hair",46000),"curious");
+  p.resetInteraction(46900);
+  assert.equal(p.reply,null);
+  assert.equal(p.warmthAt(47000),0);
+  assert.equal(p.ignoreUntil,-Infinity);
+  assert.equal(gesture(p,"R",47100),"startled");
+});
+
+test("an apology stroke does not smile before wariness resolves, and automatic nods follow the context",()=>{
+  const p=new Temper(0,{idle:false,gaze:true});
+  const answer=t=>{p.perform({pose:"answer",durationMs:1500},t,true);return run(p,t,t+480).weights;};
+  assert.equal(answer(0).lip0,1);
+  assert.equal(answer(2100).lip2,1);
+  assert.equal(gesture(p,"hair",4300,ruffle),"wary");
+  assert.equal(answer(6200).eye0,1);
+  assert.ok(p.begin("hair",790,204,8000));
+  for(let i=1;i<=15;i++){
+    p.move(790,204+i*8,8000+i*47);
+    const {weights}=p.frame(8000+i*47);
+    assert.ok(weights.smile<=.2 && weights.shutL<.1);
+  }
+  const d=p.end();
+  assert.equal(p.respond(touchAction(d),d,8750),"relieved");
+  run(p,8750,11100);
+  assert.ok(answer(11100).eye1>.999);
+  p.perform({pose:"answer",expression:"surprised"},13500);
+  assert.ok(run(p,13500,14000).weights.eye13>.999);
+});
+
+test("drag speed, direction, cooling down and explicit cues preserve gesture boundaries",()=>{
+  for (const zone of ["tuft","fin"]) {
+    const p=fresh();
+    assert.equal(gesture(p,zone,0,[[890,212,45]]),"tug");
+    p.resetInteraction(800);
+    assert.equal(gesture(p,zone,900,[[890,212,450]]),zone);
+    const a=run(p,1420,1830);
+    assert.ok(zone==="fin"?a.pitch<-.2:a.pitch>.25);
+    p.perform({expression:"pouting",durationMs:1600},1830);
+    const b=run(p,1830,2240);
+    assert.ok(!p.reply && b.puff>.95);
+    assert.equal(mouthShape(run(p,2240,4300).weights).height,0);
+  }
+  const p=fresh();
+  for(let n=0;n<3;n++) gesture(p,"L",n*160);
+  assert.equal(gesture(p,"L",480),"sulking");
+  assert.ok(!p.begin("L",920,300,1200));
+  assert.equal(gesture(p,"hair",5000,smoothStroke),"relieved");
+  assert.equal(p.irritation,0);
+});
+
+test("reaction channels blend across interrupted expressions and release fully at different frame rates",()=>{
+  for(const hz of [30,60,144]){
+    const p=new Temper(0,{idle:false,gaze:true});
+    p.setPortrait("normal",0,true);
+    p.perform({pose:"praise",durationMs:1800},0);
+    p.perform({pose:"praise",durationMs:1800},1900);
+    assert.ok(run(p,1900,2190).weights.star>.96);
+    let maxStep=0,prev;
+    for(let i=0;i<=hz*5;i++){
+      const t=4000+i*1000/hz;
+      if(i===0) gesture(p,"R",t,[],0);
+      if(i===hz) gesture(p,"L",t,[],0);
+      if(i===2*hz) p.say("O",340,t);
+      const s=p.frame(t);
+      const {weights:w}=s;
+      for(const prefix of ["eye","lip"]){
+        const sum=portraitKeys.reduce((sum,_,j)=>sum+(w[prefix+j]||0),0);
+        assert.ok(Math.abs(sum-1)<1e-6);
+      }
+      if(prev) maxStep=Math.max(maxStep,Math.abs(s.roll-prev.roll));
+      assert.ok(Object.values(w).every(Number.isFinite));
+      prev=s;
+    }
+    assert.ok(maxStep<.04);
+    assert.equal(p.reply,null);
+    assert.equal(mouthShape(prev.weights).height,0);
   }
 });
 

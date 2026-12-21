@@ -1,10 +1,12 @@
 const $=s=>document.getElementById(s), pair=$("pair"), base=$("base"), image=$("expression"), status=$("status");
-let timer,counts={};
-const controller={layoutImage(){},canTouchPortrait:e=>!!e.target.closest("main"),recordTouch(kind){
+let timer,counts={},recent=[];
+const controller={layoutImage(){},canTouchPortrait:e=>!!e.target.closest("main"),recordTouch(kind,_session,reaction){
  counts[kind]=(counts[kind]||0)+1;
- $("feedback").textContent="本轮 · "+Object.entries(counts).map(([k,n])=>names[k]+"×"+n).join("、");
+ if(reaction && recent.at(-1)!==reaction) recent=[...recent.slice(-2),reaction];
+ const gestures=Object.entries(counts).map(([k,n])=>names[k]+"×"+n).join("、");
+ $("feedback").textContent="本轮 · "+gestures+(recent.length?"　汐："+recent.map(k=>reactionLabels[k]).join(" → "):"");
  clearTimeout(timer);
- timer=setTimeout(()=>{counts={};$("feedback").textContent=$("feedback").textContent.replace("本轮","上一轮");},3000);
+ timer=setTimeout(()=>{counts={};recent=[];$("feedback").textContent=$("feedback").textContent.replace("本轮","上一轮");},3000);
 }};
 const life={pair,image,idle:true,gaze:true};pair.portraitBase=base;
 if(location.hash==="#boot") openScene();
