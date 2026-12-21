@@ -1,6 +1,6 @@
 {
   "name": "dsh-skin-groups",
-  "version": "0.6.0",
+  "version": "0.7.0-pr1.1",
   "description": "DSH 皮肤组：按预设绑定独立的背景、立绘与品牌欢迎语，支持 ZIP 导入及按组配色。",
   "keywords": [
     "dsh",
@@ -13,7 +13,7 @@
   ],
   "type": "module",
   "scripts": {
-    "test": "node --test scripts/test-brand-client.mjs scripts/test-brand-calendar.mjs scripts/test-brand-package.mjs scripts/test-store.mjs scripts/test-zip.mjs",
+    "test": "node --test scripts/test-brand-client.mjs scripts/test-brand-calendar.mjs scripts/test-brand-package.mjs scripts/test-store.mjs scripts/test-zip.mjs scripts/test-portrait-rig.mjs",
     "benchmark": "node --expose-gc scripts/benchmark.mjs"
   },
   "license": "SEE LICENSE IN LICENSE",
@@ -37,6 +37,7 @@
     "SKIN-FORMAT.md",
     "cordis.patch.yml",
     "docs/whale-maid-ready-for-duty.scene",
+    "docs/立绘动态接口-v1.md",
     "docs/品牌与欢迎语.md",
     "docs/外部Agent皮肤包编写指南.md",
     "docs/自动切档指南.md",
@@ -51,6 +52,7 @@
     "lib/image-preflight.js",
     "lib/index.js",
     "lib/package-config.js",
+    "lib/portrait-rig.js",
     "lib/runtime.js",
     "lib/scene-bus.js",
     "lib/scene-catalog.js",

@@ -14,7 +14,7 @@ const pkg = JSON.parse(readFileSync("package.json"));
 const version = JSON.parse(readFileSync(join(dirname(cli), "../package.json"))).version;
 assert.equal(version, pkg.engines.dsh);
 const archive = resolve(process.argv[2]);
-const sample = resolve("skin/whale-maid-ready-for-duty-current.zip");
+const sample = resolve("skin/whale-maid-ready-for-duty-portrait-rig-v1.zip");
 const campus = process.env.DSH_CAMPUS_DIR;
 const work = resolve("node_modules/.skin-test");
 mkdirSync(work, { recursive: true });
@@ -176,7 +176,7 @@ try {
   assert.equal(await enabled.isChecked(), true);
   const gaze = settings.getByRole("checkbox", { name: "目光跟随" });
   const idle = settings.getByRole("checkbox", { name: "待机动画" });
-  const fin = settings.getByRole("checkbox", { name: "尾鳍互动" });
+  const fin = settings.getByRole("checkbox", { name: "局部摆动" });
   const rig = page.locator(".dshsg-backdrop__portrait-pair.is-front .dshsg-tail-anchor");
   const entrance = page.locator(".dshsg-entrance");
   const eyes = page.locator(".dshsg-eye-anchor canvas");
@@ -212,6 +212,8 @@ try {
   await page.keyboard.press("Escape");
   await settings.waitFor({ state: "hidden" });
   console.log("Import, cancel, export, bind, disable and re-enable passed");
+  if (process.env.RIG_ONLY === "1") await exerciseRigIsolation();
+  else {
   assert.equal(await entrance.count(), 0);
   // The first frame must be independent of the client's state request. Never let a
   // successful fast response disguise a flash of the host's loading screen.
@@ -781,7 +783,81 @@ try {
       console.log(key, colorScheme, colors);
     }
   }
+
+  if (process.env.RIG_ISOLATION !== "0") await exerciseRigIsolation();
+  }
   assert.deepEqual(errors, []);
+  async function exerciseRigIsolation() {
+    const { zip } = await import("../lib/zip.js");
+    const [baseArt,faceArt] = (await page.evaluate(()=>{
+      const c=document.createElement("canvas");c.width=1724;c.height=3105;
+      const x=c.getContext("2d");
+      x.fillStyle="#226687";x.fillRect(655,300,430,600);
+      const base=c.toDataURL().split(",")[1];
+      x.clearRect(0,0,1724,3105);
+      x.fillStyle="#eac068";x.fillRect(750,350,75,60);
+      return [base,c.toDataURL().split(",")[1]];
+    })).map(data=>Buffer.from(data,"base64"));
+    const manifest={
+      schemaVersion:2, id:"test-satellite", name:"Synthetic satellite", portraitMode:"layered",
+      characterBase:"hull.png", characters:["sensors.png"], requires:["portrait.rig.v1"],
+      portraitRig:{version:1,canvas:[1724,3105],opening:{
+        lines:[[.1,.65,3,["M655 300H1085V900H655Z"]]],rest:[],faces:{},fallbackFace:[],faceInk:"#aabbcc",
+      }},
+    };
+    const sampleFor = doc => zip(new Map([
+      ["manifest.json",Buffer.from(JSON.stringify(doc))],["hull.png",baseArt],["sensors.png",faceArt],
+    ]));
+    const openSettings = async () => {
+      await btn("账号菜单").click();
+      await page.getByRole("menuitem",{name:"设置"}).click();
+      await page.getByText("皮肤组",{exact:true}).first().click();
+      await settings.waitFor();
+    };
+    const byDefault=settings.getByRole("combobox",{name:"默认皮肤组"});
+    await openSettings();
+    await byDefault.selectOption("");
+    await page.locator("body:not(.dshsg-canvas)").waitFor();
+    const addPackage = async doc => {
+      const waitFor = endpoint => page.waitForResponse(res=>res.request().method()==="POST"&&res.url().includes(endpoint),{timeout:15000});
+      const validation = waitFor("/validate?preview=1");
+      await upload.setInputFiles({name:doc.id+".zip",mimeType:"application/zip",buffer:sampleFor(doc)});
+      const result=await validation;
+      assert.equal(result.status(),200,await result.text());
+      await byDefault.locator("option[value="+doc.id+"]").waitFor({state:"attached"});
+    };
+    await addPackage(manifest);
+    const staticDoc={...manifest,id:"test-static-satellite",name:"Static satellite"};
+    delete staticDoc.portraitRig;delete staticDoc.requires;
+    await addPackage(staticDoc);
+    // An installed rig (including the original) cannot start without a binding.
+    const response = await page.request.get(url);
+    assert.equal((await response.text()).includes("function installEntrance(early)"),false);
+    await byDefault.selectOption(staticDoc.id);
+    await canvas.waitFor();
+    await page.keyboard.press("Escape");
+    await page.reload();
+    await page.locator('.dshsg-backdrop__character[data-group="test-static-satellite"].is-front').first().waitFor();
+    assert.equal(await entrance.count(),0);
+    assert.equal(await eyes.count(),0);
+    assert.equal(await rig.count(),0);
+    await openSettings();
+    await byDefault.selectOption(manifest.id);
+    await page.locator('img[data-group="test-satellite"].is-front').first().waitFor({state:"attached"});
+    await page.keyboard.press("Escape");
+    const launchDoc = await page.reload({waitUntil:"commit"});
+    assert.match(await launchDoc.text(),/function installEntrance\(early\)/);
+    await entrance.waitFor();
+    await page.waitForFunction(()=>document.querySelector(".dshsg-entrance")?.dataset.phase==="bound");
+    await page.locator('img[data-group="test-satellite"].is-front').first().waitFor({state:"attached"});
+    await entrance.click({position:{x:12,y:12}});
+    await entrance.waitFor({state:"detached"});
+    assert.equal(await eyes.count(),0);
+    assert.equal(await rig.count(),0);
+    assert.equal(await breathing.count(),0);
+    console.log("Unrelated artwork and filenames: opt-in opening; no-binding and static fallback passed");
+  }
+
 } catch (error) {
   if (page) await screenshot("failure", page);
   throw error;

@@ -8,3 +8,5 @@
 - 许可：[CC BY-NC-SA 4.0 国际](https://creativecommons.org/licenses/by-nc-sa/4.0/)。本包是改编作品，非原作原图；其素材不适用 MIT。详见[完整素材署名与许可](../ASSETS-LICENSE.md)。
 
 当前 ZIP 的 SHA-256：`33a1af1601e99f01673de8e4ccfa80d2a21b2a590f6bb5677f8dbd3d44ae7b25`。旧 `v0.6.0` 标签保留原始归档。
+
+试用支线另提供 [带动态标定的汐 ZIP](whale-maid-ready-for-duty-portrait-rig-v1.zip)，需要支持 portrait.rig.v1 的插件。原静态包保留，素材署名不变。

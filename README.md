@@ -21,6 +21,8 @@
 
 开发时可用浏览器回归测试所需的 Chrome 和 `playwright-core` 运行 `node scripts/export-portrait.mjs mingyue.svg`。可追加表情文件名，例如 `cha_smile.png`。导出的 SVG 以原始 PNG 为纹理，用裁切路径拆分身体、尾鳍、脸、双眼和嘴，内含默认隐藏的描线层。导出前会按原始尺寸逐像素比对合成结果。此文件用于分层创作，皮肤 ZIP 继续使用原始素材。
 
+试用的声明式动画能力见[立绘动态接口 v1](docs/立绘动态接口-v1.md)。
+
 ## 安装
 
 **只支持 DeepSeek Harness 0.3.0-rc.3。** 先执行 `dsh --version`，或在桌面端查看版本。不匹配时，DSH 默认拒绝安装；已安装的组合包在启动时会被跳过。请使用兼容版本，不要绕过检查。
@@ -44,6 +46,8 @@ dsh --profile web --dump-config
 1. 下载 [汐立绘包 ZIP（最新署名）](https://raw.githubusercontent.com/Rafistiev/dsh-skin-groups/main/skin/whale-maid-ready-for-duty-current.zip)。皮肤组与此立绘包由 **Rafistev** 制作；适用 **CC BY-NC-SA 4.0**，保留 ZipZipPipe 与上善无形的署名。详见 [汐立绘包与原帖](skin/README.md)及[素材署名与许可](ASSETS-LICENSE.md)。
 2. 在「设置 → 皮肤组」导入 ZIP，不用解压；确认「启用皮肤组」已打开。
 3. 在「设置 → 皮肤组 → 按预设绑定皮肤组」找到想用立绘的 Agent 预设（Preset），在该预设右侧选择「鲸鱼女仆·随时待命」。用同一个 Preset 打开新会话，确认背景和立绘已显示。无需改「默认皮肤组」；关闭「启用皮肤组」可恢复原生外观。
+
+试用带动画的汐时使用另一个包：[汐立绘包（动态 v1）](skin/whale-maid-ready-for-duty-portrait-rig-v1.zip)。旧版静态 ZIP 不需要替换名称，也不会自动使用新动效。
 
 ## 制作一个皮肤包
 
