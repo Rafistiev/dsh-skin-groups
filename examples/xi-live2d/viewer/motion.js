@@ -18,7 +18,6 @@ for (const name of expressions) {
   faces[name]={...restingFace,...faces[name],["eye"+i]:1};
   if (!drawings[name]) faces[name]["lip"+(name==="normal"?2:i)]=1;
 }
-faces.bright.lip0=1;
 restingFace.eye0=restingFace.lip2=1;
 // Eyes lead the lips. Blush and shadow settle last. Interruption samples
 // the current value of each channel, even halfway through a reaction.
@@ -50,7 +49,7 @@ const replies={
   relieved:  [beat("puzzled",.63,.12,.085,-.28), beat("smile",.12,-.18,.04,.64)],
   wary:      [beat("intense_disgust",.67,.32,.04,-.65), beat("pouting",-.62,.12,-.045,-.3)],
   bashful:   [beat("flustered",-.78,-.12,-.07,-.2), beat("shy",.38,.08,.065,.48)],
-  teasing:   [beat("mischievous_smile",.72,.12,.08,.74), beat("confident",-.22,-.08,-.055,.37)],
+  teasing:   [beat("winkLeft",.48,.08,.065,.74), beat("confident",-.22,-.08,-.055,.37)],
   pout:      [beat("pouting",.68,.03,-.08,-.4), beat("intense_disgust",-.73,.29,-.05,-.58)],
   startled:  [beat("surprised",.55,.16,-.04,.72), beat("puzzled",.22,.05,.065,.18)],
   tuft:      [beat("surprised",.38,.9,.04,.73), beat("confident",-.24,.18,-.07,.26)],
@@ -543,6 +542,7 @@ export class Temper {
     const quietMouth=Math.max(0,1-talking);
     const pout=Math.max(annoyed,ignore,face.pout);
     const joy=Math.max(content,face.smile*(1-pout));
+    weights.eyeSmile=joy;
     weights.frown=pout*quietMouth;
     weights.smile=joy*quietMouth;
     weights.emotion=quietMouth*(1-Math.max(content,annoyed,ignore,poke));
@@ -564,7 +564,8 @@ export class Temper {
     const squint=.14*weights.I+.075*weights.E;
     const beat=(t*1000+1640)%5110;
     const relaxed=smooth((content-.32)/.50);
-    if (Math.max(relaxed,guard,poke)>.12) this.lastClosure=now;
+    // Don't start an idle blink on the open side in the middle of a wink.
+    if (Math.max(relaxed,guard,poke,cue?.winkL||0,cue?.winkR||0,reply?.wink||0)>.12) this.lastClosure=now;
     if (now-this.blinkAt>1800 && now-this.lastClosure>720) {
       if (elapsed>=885 && elapsed<1149) this.blinkAt=this.tiltAt+885;
       else if (this.idle && beat<258) this.blinkAt=now-beat;

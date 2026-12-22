@@ -1,7 +1,7 @@
 import controls from "../model/expressions.json" with {type:"json"};
 // Paired eyebrow controls in the 300px face frame. Each row contains
 // outer/inner x and four Bézier heights, in portraitKeys order.
-const {browPairs,socketHeight,lidCurves,lipCenters}=controls;
+const {browPairs,socketHeight,lidCurves,irisKeys,lipCenters}=controls;
 // The source poses have a little yaw even after cancelling their roll.
 // Solve one frontal arch from each pair. The head mesh supplies perspective.
 const arches=browPairs.map(([a,b])=>a.map((v,i)=>(v+(i<2?300-b[i]:b[i]))*.5));
@@ -21,6 +21,7 @@ function browShape(weights,lid) {
       arch[j]+=arches[i][j]*w;
       lid[j]+=lidCurves[i][j]*w;
     }
+    for(let j=0;j<3;j++) lid[6+j]+=irisKeys[i][j]*w;
   }
   return total ? arch : [...arches[0],socketHeight[0]];
 }
@@ -41,6 +42,7 @@ uniform float pupilDrop;
 uniform float earLift;
 uniform vec4 lidShape;
 uniform vec4 eyeKey; // horizontal and vertical iris scale, gaze, lid length
+uniform float halfLid;
 uniform vec4 eyelids; // happy arch on each side, socket height, lash angle
 uniform vec4 accent; // unfocused stare, glint, sideways glance, cheek color
 uniform vec3 hairMotion; // fringe sway, head yaw, head pitch
@@ -131,6 +133,7 @@ void main() {
         if(part==20 || part==27) {
           d.y+=3.*smoothstep(eyeY-33.,eyeY-6.,rest.y);
         }
+        if(part==21 || part==28) d.y-=halfLid*8.;
         d.y+=(p.y-eyeY)*face.y;
         d.y+=eyelids.w*(abs(d.x)-140.)*.068;
         // Keep the aperture tucked under the lash throughout a blink.
@@ -164,7 +167,8 @@ void main() {
     } else if(part>=15 && part<=28) {
       // The two eyes in the rig are centred at (712,757) and
       // (965,753). Use a common level relative to the nose at x=840.
-      rigid+=.61*vec2(1.5,eyelids.z+(part<22?-2.:2.));
+      float socket=mix(eyelids.z,-12.,smoothstep(0.,.82,part<22?eyelids.x:eyelids.y));
+      rigid+=.61*vec2(1.5,socket+(part<22?-2.:2.));
     }
     p=vec2(910.,590.)+rotation(roll)*rigid+pose.yz;
     if(part==0) p.x=mix(p.x,904.+d.x*.355,smoothstep(430.,960.,point.y));
@@ -185,9 +189,11 @@ out vec4 color;
 // The mouth lives in the face's undeformed coordinates. Its edges share
 // both corners even when the mask narrows to a single closed lip.
 uniform vec4 lips; // half width, aperture, corner lift, roundness
-uniform sampler2D lipInk;
+uniform sampler2D inkSheet;
+uniform vec2 seal;
+uniform float halfLid;
 uniform float lipKeys[15];
-uniform vec2 lipPlacement; // vertical centre, material contribution
+uniform vec3 lipPlacement; // registered centre and material contribution
 uniform vec3 expression; // tooth exposure, raised/lowered brow, hungry grin
 uniform vec4 mood; // blush, shadow across the eyes, star pupils, pout
 uniform vec4 accent;
@@ -202,6 +208,8 @@ vec4 brow(vec2 q) {
   float s=1.-t;
   float y=dot(browCurve,vec4(s*s*s,3.*s*s*t,3.*s*t*t,t*t*t));
   y-=browMotion*(3.+t*5.);
+  float wink=q.x<150.?seal.x-seal.y:seal.y-seal.x;
+  y+=wink*(1.5+1.8*sin(t*3.14159));
   float thickness=(2.1-.54*mood.y)*pow(max(0.,4.*s*t),.75)*(.5+.86*t);
   float aa=max(.48,.59*fwidth(q.y));
   float a=clamp((thickness-abs(q.y-y)+aa)/(2.*aa),0.,1.)*smoothstep(0.,.045,min(t,s));
@@ -262,15 +270,15 @@ vec3 articulation(vec3 skin,vec2 p) {
 // All keys use one pair of animated corners. The same skin vertices
 // carry the expression paint and the continuous speech surface.
 vec3 mouth(vec3 skin,vec2 p) {
-  float amount=lipPlacement.y;
+  float amount=lipPlacement.z;
   if(amount<=0.) return articulation(skin,p);
-  vec2 uv=(p-vec2(0.,lipPlacement.x))*vec2(40.,32.)/vec2(lips.x,lips.y+10.);
+  vec2 uv=(p-lipPlacement.xy)*vec2(40.,32.)/vec2(lips.x,lips.y+10.);
   vec4 ink=vec4(0.);
   if(abs(uv.x)<54. && abs(uv.y)<46.) {
     for(int i=0;i<15;i++) {
       if(lipKeys[i]<=0.) continue;
       vec2 center=vec2(i%5,i/5)+.5;
-      ink+=lipKeys[i]*textureLod(lipInk,(center+uv/vec2(112.,96.))/vec2(5.,3.),0.);
+      ink+=lipKeys[i]*textureLod(inkSheet,(center*vec2(112.,96.)+uv)/vec2(560.,400.),0.);
     }
   }
   vec3 painted=skin*(1.-ink.a)+ink.rgb;
@@ -279,6 +287,17 @@ vec3 mouth(vec3 skin,vec2 p) {
 
 void main() {
   vec2 q=local*(5./6.)+vec2(150.,210.48);
+  if(part==36) {
+    // Project one isolated lash onto the moving face below the fringe.
+    // The crease and outer tips follow the same surface through a wink.
+    float closed=q.x<150.?seal.x:seal.y;
+    float x=150.-abs(q.x-150.);
+    float bend=12.*(1.-smoothstep(41.,80.,x))-2.;
+    vec2 uv=vec2(x-28.,q.y-108.+bend*(1.-closed));
+    if(closed<=0. || uv.y<1. || uv.y>55. || uv.x<1. || uv.x>95.) discard;
+    color=closed*textureLod(inkSheet,(2.*uv+vec2(0.,288.))/vec2(560.,400.),0.);
+    return;
+  }
   if(part==35) {
     if(q.y<42. || q.y>121.) discard;
     color=brow(q);
@@ -298,24 +317,49 @@ void main() {
     pixel+=vec4(.20,.105,.35,1.)*contact;
   }
   if(part==6) {
+    pixel.rgb-=pixel.a*vec3(.012,.019,.029)*(1.-smoothstep(166.,221.,q.y));
+    // The mark rides the existing nose vertices, including the lift
+    // from smiling, cheek pressure and speech. Feather in skin space.
+    vec2 nose=q-vec2(149.,167.4);
+    if(dot(nose,nose)<132.25) {
+      vec3 mark=textureLod(inkSheet,(vec2(412.,344.)+2.*nose)/vec2(560.,400.),0.).rgb;
+      pixel.rgb=mix(pixel.rgb,mark,1.-smoothstep(8.5,11.5,length(nose)));
+    }
     float blush=clamp(mood.x/1.8,0.,1.), flush=mood.y*blush;
-    float boundary=-63.+.116*abs(local.x)-11.*flush;
+    float boundary=-63.+.116*abs(local.x)-37.*flush;
     float shade=mood.y*(1.-smoothstep(boundary-3.,boundary+2.+14.*flush,local.y));
-    pixel.rgb*=1.-shade*vec3(.25,.29,.16);
-    pixel.rgb*=1.-mood.y*vec3(.005,.039,.006);
+    pixel.rgb*=1.-shade*vec3(.25-.09*flush,.32,.16);
+    pixel.rgb*=1.-mood.y*vec3(.005,.028,.006);
     vec2 cheek=(abs(local+vec2(0.,42.))-vec2(83.,0.))/vec2(76.,34.);
     float pool=1.-smoothstep(.15,1.,length(cheek));
-    float stripe=abs(fract((local.x+1.24*local.y)*.13)-.5);
-    float hatch=(1.-smoothstep(.015,.17,stripe))*(1.-smoothstep(.15,.76,length(cheek)));
-    float red=blush*(.18*pool+.17*hatch)+.43*flush*(1.-smoothstep(0.,45.,abs(local.y+47.)));
+    float stripe=abs(fract((local.x+.69*local.y)*.132)-.5);
+    float hatch=(1.-smoothstep(.04,.19,stripe))*(1.-smoothstep(.12,.75,length(cheek)));
+    float red=blush*(.19*pool+.24*hatch)+.37*flush*(1.-smoothstep(7.,45.,abs(local.y+51.)));
     pixel.rgb=mix(pixel.rgb,vec3(1.,.39,.45)*pixel.a,red);
     if(abs(local.x)<48. && abs(local.y-8.)<45.) pixel.rgb=mouth(pixel.rgb,local);
   }
   if(part==7 || part==8) pixel*=.60+mood.x*.17*(1.-pixel.a);
   if(part==16 || part==23) pixel.rgb*=1.-mood.y*vec3(.16,.205,.09);
-  if(part==20 || part==27) pixel.rgb+=vec3(.082,.014,0.)*pixel.a;
+  if(part==18 || part==25) pixel.rgb=mix(pixel.rgb,vec3(.8,.21,.19)*pixel.a,.37);
+  if(part==20 || part==27) pixel.rgb+=vec3(.075,.019,.013)*pixel.a;
   if(part==17 || part==24) {
-    pixel.rgb=mix(pixel.rgb,vec3(.33,.48,1.)*pixel.a,.07*(1.-smoothstep(.4,.9,local.y)));
+    // The iris remains a separate, tracked mesh behind the lid stencil.
+    // Sample in iris space so the painted glint travels with the pupil.
+    vec2 uv=local*vec2(part==17?-43.:43.,47.);
+    // Remove the baked glint where it would double the original highlight.
+    pixel.rgb=mix(pixel.rgb,vec3(.22,.25,.53)*pixel.a,
+      (1.-smoothstep(-.46,-.21,local.y))*smoothstep(.45,.75,pixel.r));
+    if(max(abs(uv.x),abs(uv.y))<47.) {
+      vec4 iris=textureLod(inkSheet,(vec2(240.,344.)+uv)/vec2(560.,400.),0.);
+      pixel.rgb=pixel.rgb*(1.-iris.a)+iris.rgb*pixel.a;
+    }
+    // In the half-lidded drawings the reflection sits just above the
+    // pupil. Move it with the iris, still clipped by the animated lid.
+    if(halfLid>0.) {
+      float glint=length((uv-vec2(-2.,-6.))/vec2(3.6,5.4));
+      pixel.rgb=mix(pixel.rgb,vec3(.94,.96,1.)*pixel.a,
+        halfLid*(1.-smoothstep(.55,1.25,glint)));
+    }
     // Flatten the iris gradient and extinguish the catchlights for the
     // blank stare. Preserve the iris mask while blinking or looking away.
     if(accent.x>0.) {
@@ -325,10 +369,11 @@ void main() {
       pixel.rgb=mix(pixel.rgb,blank*pixel.a,accent.x);
     }
     if(mood.z>0.) {
-      vec2 a=abs(local)*vec2(1.18,.95);
-      float ray=(a.x+.14)*(a.y+.14)-.026*accent.y;
-      vec3 shine=mix(vec3(1.,.69,.17),vec3(1.,1.,.94),1.-smoothstep(.084,.13,ray));
-      pixel.rgb=mix(pixel.rgb,shine*pixel.a,mood.z*(1.-smoothstep(.128,.154,ray)));
+      vec2 star=uv*(.94-.09*accent.y);
+      if(max(abs(star.x),abs(star.y))<47.) {
+        vec4 shine=textureLod(inkSheet,(vec2(336.,344.)+star)/vec2(560.,400.),0.);
+        pixel.rgb=mix(pixel.rgb,pixel.rgb*(1.-shine.a)+shine.rgb*pixel.a,mood.z);
+      }
     }
   }
   color=pixel*alpha*opacity;
@@ -445,9 +490,9 @@ export async function loadHead(signal) {
       throw Error("Invalid Xi shoulder atlas dimensions");
     }
     const ink=await createImageBitmap(mouth,options);
-    if(ink.width!==560 || ink.height!==288) {
+    if(ink.width!==560 || ink.height!==400) {
       ink.close();
-      throw Error("Invalid Xi lip atlas dimensions");
+      throw Error("Invalid Xi facial ink dimensions");
     }
     return {meshes,atlas:face,layers,ink,close(){ face.close(); layers.close(); ink.close(); }};
   } catch(error) {
@@ -507,11 +552,12 @@ export function createRenderer(canvas, base, {meshes,atlas,layers:sheetAtlas,ink
   const loc = name => gl.getUniformLocation(program,name);
   const face=loc("face"), mood=loc("mood"), eyelids=loc("eyelids"), accent=loc("accent");
   const eyeKey=loc("eyeKey"),earLift=loc("earLift");
+  const seal=loc("seal"),halfLid=loc("halfLid");
   const hairMotion=loc("hairMotion"), curls=loc("curls");
   const browEnds=loc("browEnds"),browCurve=loc("browCurve"),browMotion=loc("browMotion");
   const lips=loc("lips"), expression=loc("expression");
   const lipKeys=loc("lipKeys[0]"),lipPlacement=loc("lipPlacement");
-  const pupilDrop=loc("pupilDrop"),lidShape=loc("lidShape"),lid=new Float32Array(6);
+  const pupilDrop=loc("pupilDrop"),lidShape=loc("lidShape"),lid=new Float32Array(9);
   const lipMix=new Float32Array(lipCenters.length);
   const part=loc("part"), pose=loc("pose"), touch=loc("touch"), gate=loc("gate"), alpha=loc("alpha");
   function texture(source) {
@@ -527,7 +573,7 @@ export function createRenderer(canvas, base, {meshes,atlas,layers:sheetAtlas,ink
   const head = texture(atlas);
   gl.activeTexture(gl.TEXTURE1);
   texture(ink);
-  gl.uniform1i(loc("lipInk"),1);
+  gl.uniform1i(loc("inkSheet"),1);
   gl.activeTexture(gl.TEXTURE0);
   const gates = new Set(meshes.map(m=>m.mask).filter(x=>x!=null));
   const layers = [];
@@ -557,12 +603,13 @@ export function createRenderer(canvas, base, {meshes,atlas,layers:sheetAtlas,ink
         coords:new Float32Array([0,0,1,0,0,1,1,1]),triangles:new Uint16Array([0,1,2,2,1,3]),
         deltas:{},opacity:255},texture(body));
     }
+    // Reuse the live face geometry on either side of the fringe: lashes
+    // below it, eyebrows on top as in the drawing. No extra vertex uploads.
+    const skin=m.id===31 && layers.find(layer=>layer.id===6);
+    if(skin) layers.push({...skin,id:36,keys:[]});
     // The single continuous mouth surface replaces six overlapping sprites.
     if (m.id<9 || (m.id>=15 && m.id<=28) || m.id>=31) add(m,head);
-    if (m.id===31) {
-      const skin=layers.find(layer=>layer.id===6);
-      if (skin) layers.push({...skin,id:35,keys:[]});
-    }
+    if(skin) layers.push({...skin,id:35,keys:[]});
   }
   return function draw(state) {
     const {weights,roll,x,y,puff,tuftX,tuftY,pokeR,pokeL}=state;
@@ -571,29 +618,36 @@ export function createRenderer(canvas, base, {meshes,atlas,layers:sheetAtlas,ink
     const lip=mouthShape(weights);
     gl.uniform3f(hairMotion,(weights.hair1||0)-(weights["hair-1"]||0),state.yaw||0,state.pitch||0);
     gl.uniform3f(curls,state.curlLeft||0,state.curlRight||0,state.drapeRoll??roll);
-    const lift=(weights.smile||0)+.72*(weights.I||0)+.46*(weights.E||0);
+    const lift=(weights.eyeSmile??weights.smile??0)+.72*(weights.I||0)+.46*(weights.E||0);
+    const close=shut=>{
+      const t=Math.min(1,Math.max(0,((shut||0)-.38)/.60));
+      return t*t*(3-2*t)*Math.min(1,(weights.eyeSmile||0)*1.4);
+    };
+    const right=close(weights.shutR),left=close(weights.shutL);
+    gl.uniform2f(seal,right,left);
+    gl.uniform1f(halfLid,(weights.eye11||0)+(weights.eye12||0)+(weights.eye14||0));
     const [outer,inner,a,b,c,d,height]=browShape(weights,lid);
     gl.uniform4f(lidShape,lid[0],lid[1],lid[2],lid[3]);
     gl.uniform2f(browEnds,outer,inner);
     gl.uniform4f(browCurve,a,b,c,d);
     gl.uniform1f(browMotion,weights.browMotion||0);
-    gl.uniform4f(face,lift,weights.wide||0,weights.iris??1,4*lift-.09*lip.height+2*puff);
-    const shock=weights.eye9||0,aside=weights.eye6||0,startle=weights.eye13||0;
+    gl.uniform4f(face,lift,weights.wide||0,weights.iris??1,2.8+1.5*lift-.035*lip.height+1.5*puff);
     // Half-lidded expressions follow the lid with the pupil. Blinks
     // alone must not shift either pupil when they open again.
     gl.uniform1f(pupilDrop,lid[4]);
     gl.uniform1f(earLift,weights.earLift||0);
-    gl.uniform4f(eyeKey,.866-.143*aside-.08*startle,1.04+.31*shock+.075*startle,
-      weights.artLook||0,lid[5]+.055*(weights.eye1||0));
+    gl.uniform4f(eyeKey,lid[6]||.866,lid[7]||1.04,
+      (weights.artLook||0)*lid[8]/16,lid[5]+.055*(weights.eye1||0));
     gl.uniform4f(eyelids,lift*(weights.shutR||0),lift*(weights.shutL||0),height,weights.slant||0);
     gl.uniform4f(accent,weights.daze||0,weights.sparkle||0,weights.glance||0,weights.blush||0);
     gl.uniform4f(mood,weights.blush||0,weights.shade||0,weights.star||0,
       Math.max(puff,weights.lip7||0)*(weights.emotion||0));
     gl.uniform4f(lips,lip.width,lip.height,lip.lift,lip.round);
-    let total=0,center=0;
+    let total=0,cx=0,cy=0;
     for(let i=0;i<lipMix.length;i++) {
       const w=lipMix[i]=weights["lip"+i]||0;
-      center+=w*lipCenters[i];
+      cx+=w*lipCenters[i][0];
+      cy+=w*lipCenters[i][1];
       total+=w;
     }
     if(total>0) {
@@ -601,7 +655,7 @@ export function createRenderer(canvas, base, {meshes,atlas,layers:sheetAtlas,ink
       gl.uniform1fv(lipKeys,lipMix);
     }
     const paint=Math.max(0,Math.min(1,(weights.emotion||0)*2-1));
-    gl.uniform2f(lipPlacement,total?(center/total-210.48)*1.2:0,total*paint*paint*(3-2*paint));
+    gl.uniform3f(lipPlacement,total?cx/total*1.2:0,total?(cy/total-210.48)*1.2:0,total*paint*paint*(3-2*paint));
     gl.uniform3f(expression,lip.teeth,lip.curl,weights.lip4||0);
     gl.uniform4f(pose,roll,x,y,puff);
     gl.uniform4f(touch,tuftX,tuftY,pokeR,pokeL);
@@ -629,7 +683,7 @@ export function createRenderer(canvas, base, {meshes,atlas,layers:sheetAtlas,ink
         gl.bufferSubData(gl.ARRAY_BUFFER,0,points);
       }
       const writing = gates.has(m.id);
-      if (!writing && m.alpha<=0) continue;
+      if ((!writing && m.alpha<=0) || (m.id===36 && !(right+left))) continue;
       gl.bindVertexArray(m.vao);
       gl.uniform1i(part,m.id);
       const covered=weights[m.id===15?"shutR":"shutL"]||0;
@@ -637,6 +691,13 @@ export function createRenderer(canvas, base, {meshes,atlas,layers:sheetAtlas,ink
       // solid through a squint, fading only as the last slit closes.
       let opacity=writing?1-covered:Math.min(1,m.alpha/255);
       if(writing || m.mask===15 || m.mask===22) opacity=Math.min(1,opacity*2);
+      if(!writing && m.id>=15 && m.id<=28) {
+        const closed=m.id<22?right:left;
+        // Retain a dark continuous edge until the smile ink covers it.
+        // Fade the whites and pupils first, avoiding a translucent iris.
+        if(m.mask!=null) opacity*=Math.max(0,1-closed*2.5);
+        else opacity*=1-(m.id===20 || m.id===27 ? closed**3 : closed);
+      }
       gl.uniform1f(alpha,opacity);
       gl.uniform1i(gate,writing);
       if (writing || m.mask!=null) {

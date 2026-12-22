@@ -311,6 +311,31 @@ test("each expression selects its own rig keys and a blink does not double the a
   assert.ok(pressed.blinkR>.95 && pressed.blinkL<.1 && pressed.eye9===1);
 });
 
+test("a wink borrows the smile material on one side and survives speech and an idle blink",()=>{
+  const smile=fresh();
+  smile.setPortrait("smile",0,true);
+  const reference=smile.frame(0).weights;
+  for (const [expression,closed,open] of [["winkLeft","R","L"],["winkRight","L","R"]]) {
+    const p=fresh();
+    // The automatic blink would normally begin at 3470 ms.
+    run(p,0,3200);
+    assert.ok(p.perform({expression,pose:"upright"},3200));
+    const w=run(p,3200,3480).weights;
+    assert.equal(w["shut"+closed],1);
+    assert.equal(w["blink"+open],0);
+    assert.equal(w.eye0,1);
+    for (const k of ["lip1","width","height","lift","blush","eyeSmile"])
+      assert.equal(w[k],reference[k],k);
+    assert.equal(run(p,3480,3790).weights["shut"+closed],0);
+    p.setPortrait("smile",5300,true);
+    p.say("A",550,5300);
+    const spoken=run(p,5300,5520).weights;
+    assert.ok(spoken.A>.95 && spoken.smile<.05);
+    assert.equal(spoken.eyeSmile,1);
+    assert.equal(spoken.shutL+spoken.shutR,2);
+  }
+});
+
 test("another rough stroke or approach continues the current expression",()=>{
   const p=fresh();
   p.begin("hair",745,180,2000);
@@ -479,6 +504,7 @@ test("the same cheek distinguishes surprise, play, irritation, attention and aff
   assert.equal(gesture(p,"L",780),"teasing");
   const wink=run(p,850,1150);
   assert.ok(wink.weights.shutL>.9 && wink.weights.shutR<.1);
+  assert.ok(wink.weights.eye0>.99 && wink.weights.lip1>.99);
   assert.equal(gesture(p,"L",1450),"pout");
   assert.ok(run(p,1520,1840).puff>.9);
   p.resetInteraction(2100);
@@ -594,11 +620,13 @@ test("the offline viewer is separate from the declarative model data",()=>{
   assert.deepEqual(Object.keys(rig.opening.faces),portraitKeys.map(k=>"cha_"+k+".png"));
   const controls=JSON.parse(files.get("expressions.json"));
   assert.deepEqual(controls.portraitKeys,portraitKeys);
-  for(const field of ["socketHeight","browPairs","lidCurves","lipCenters"])
+  for(const field of ["socketHeight","browPairs","lidCurves","irisKeys","lipCenters"])
     assert.equal(controls[field].length,portraitKeys.length);
-  for(const row of controls.lidCurves) {
-    assert.equal(row.length,6);
-    assert.ok(row.every(Number.isFinite));
+  for(const [field,size] of [["lidCurves",6],["irisKeys",3],["lipCenters",2]]) {
+    for(const row of controls[field]) {
+      assert.equal(row.length,size,field);
+      assert.ok(row.every(Number.isFinite),field);
+    }
   }
   assert.ok(!html.includes("@SCRIPT@") && !html.includes("import.meta.url"));
   assert.match(html,/data:application\/gzip;base64,/);
