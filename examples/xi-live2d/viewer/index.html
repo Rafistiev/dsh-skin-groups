@@ -1,0 +1,56 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>汐 · 鲸鱼女仆</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#ecf7ff;background:#0a1427;font:15px/1.7 system-ui,"Microsoft Yahei";display:grid;grid-template-columns:1fr 300px;min-height:100dvh}
+main{height:100dvh;position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at 50% 38%,#4a72b5,#193762 54%,#0c203d 95%);touch-action:none;user-select:none}
+main:before{content:"";position:absolute;inset:0;background:radial-gradient(circle at 30% 14%,#a0ccff35,transparent 44%),linear-gradient(118deg,transparent 28%,#7ad6ff0e 38%,transparent 48%)}
+#pair{position:absolute;top:5%;left:50%;transform:translateX(-50%);width:min(169%,159dvh);aspect-ratio:1724/3105;transition:width .55s cubic-bezier(.22,.68,.26,1)}
+main.full #pair{width:min(100%,51dvh)}
+#pair>*{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+aside{padding:clamp(22px,6vh,70px) 28px;border-left:1px solid #7ed2ff20;align-self:center}
+small{color:#8fe0ff;letter-spacing:.18em}h1{font-size:32px;letter-spacing:.08em;margin:4px 0 14px}
+p{font-size:14px;color:#adc1dd;line-height:1.85;margin:0 0 18px}
+.buttons{display:flex;gap:7px;margin:8px 0 22px}
+button{color:inherit;background:#162a47;border:1px solid #325073;cursor:pointer;font:inherit;padding:8px 0;border-radius:9px;flex:1}
+button:hover,button:focus-visible{border-color:#79e1ff}button[aria-pressed=true],button:active{color:#06223c;background:#a4e9ff}
+footer{font-size:11px;color:#849ab7}a{color:inherit}
+#acting{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:8px 0 18px}
+#scene{width:100%;border-radius:9px;color:inherit;background:#162a47;border:1px solid #325073;font:inherit;margin:6px 0 16px;padding:7px}
+#task{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:6px 0}
+#task button{font-size:14px;padding:6px 0}
+#taskState{margin:0 0 12px;font-size:13px;color:#c4dbf5}
+#feedback{color:#d5e8fa;margin:6px 0 10px;min-height:42px;line-height:1.5}
+@media(min-width:741px){aside{max-height:100dvh;overflow:auto;padding:24px}}
+@media(max-width:740px){body{display:block}main{height:59dvh}main.full #pair{width:min(100%,30dvh)}#pair{width:min(156%,91dvh)}aside{padding:15px 22px}h1{font-size:22px;display:inline;margin-left:10px}.buttons,p{margin:6px 0 12px}}
+.mesh-stage{opacity:1!important}
+</style>
+<main><div id="pair" style="visibility:hidden"><img id="base" alt="" draggable="false" src="@BASE@"><img id="expression" alt="" draggable="false" src="@FACE@"></div></main>
+<aside><small>XI　/　溟月</small><h1>有脾气的汐</h1>
+<p>鼠标停在左侧约 5 秒，等她偷看时移到脸旁。再试一次，看看她会怎么躲。</p>
+<div class="buttons"><button id="zoom" aria-pressed="true">近景</button><button id="full" aria-pressed="false">全身</button><button id="again">偏头</button><button id="boot">开场</button></div>
+<label for="scene"><small>原画表情</small></label>
+<select id="scene">@SCENES@</select>
+<small>离线模拟任务</small>
+<div id="task">
+<button data-task="start">开工</button><button data-task="think">思考</button>
+<button data-task="focus">深思</button><button data-task="read">查阅</button>
+<button data-task="failed">报错</button><button data-task="ok">成功</button>
+<button data-task="rest">久等</button><button data-task="answer">完成</button>
+</div>
+<p id="taskState" role="status">试试连续报错三次，再点成功。</p>
+<small>试演模型动作</small>
+<div id="acting">
+<button data-cue="winkLeft upright">左侧单眼笑</button><button data-cue="winkRight upright">右侧单眼笑</button>
+<button data-cue="smile tilt">微笑偏头</button><button data-cue="delighted nod">笑着点头</button>
+<button data-cue="surprised lookLeft">惊讶左顾</button><button data-cue="winkLeft lookRight">眨眼右望</button>
+<button data-cue="pout shake">鼓腮摇头</button><button data-cue="neutral upright">恢复自然</button>
+<button data-cue="think">思考</button><button data-cue="read">查阅</button>
+<button data-cue="answer">回答完成</button><button data-cue="correct">认错</button>
+<button data-cue="praise">被夸</button><button data-cue="bright upright">张嘴笑</button>
+</div>
+<small>触摸反馈预览</small>
+<p id="feedback" aria-live="polite">试试戳同一侧两次，再换边。也可以揉乱头发，再慢慢向下抚摸。仅在本地演示。</p>
+<small>元音口型</small><div class="buttons" id="vowels">@VOWELS@</div>
+<p id="status" role="status">正在载入本地头模…</p>
+<footer>原型 上善无形 · 二创 ZipZipPipe<br>鲸鱼女仆皮肤 Rafistev · <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/">CC BY-NC-SA 4.0</a><br>头部重绘、分层与互动改编 · 非官方同人</footer></aside>
+<script type="module">@SCRIPT@</script></html>

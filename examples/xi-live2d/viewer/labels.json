@@ -1,0 +1,18 @@
+{
+  "head": "轻点头发",
+  "hold": "手放在头上",
+  "stroke": "顺毛轻抚",
+  "rub": "来回揉头",
+  "brush": "拨动头发",
+  "cheekLeft": "戳左脸",
+  "cheekRight": "戳右脸",
+  "body": "点身体",
+  "tuft": "点呆毛",
+  "tuftPull": "拉呆毛",
+  "tuftLeft": "向左拉呆毛",
+  "tuftRight": "向右拉呆毛",
+  "fin": "点尾鳍",
+  "finPull": "拉尾鳍",
+  "finLeft": "向左拉尾鳍",
+  "finRight": "向右拉尾鳍"
+}
