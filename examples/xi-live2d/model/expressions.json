@@ -16,6 +16,19 @@
     "surprised",
     "Yandere_mock_disgust"
   ],
+  "taskFaces": {
+    "start": "confident",
+    "think": "puzzled",
+    "focus": "buffering",
+    "read": "normal",
+    "rest": "sleepy",
+    "setback": "surprised",
+    "retry": "pouting",
+    "stuck": "intense_disgust",
+    "recovered": "greedy",
+    "progress": "confident",
+    "answer": "normal"
+  },
   "restingFace": {
     "smile": 0,
     "squint": 0,

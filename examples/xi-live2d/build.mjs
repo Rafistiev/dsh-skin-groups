@@ -27,6 +27,8 @@ export function buildExample() {
   if (keys.length!==names.length || keys.some((k,i)=>!/^[a-zA-Z_]+$/.test(k)
       || m.characters[i]!=="cha_"+k+".png" || !Object.hasOwn(controls.faces,k)))
     throw Error("The expression keys must match the source PNGs in order");
+  if (Object.values(controls.taskFaces).some(name=>!keys.includes(name)))
+    throw Error("Task expressions must refer to the skin's portrait keys");
 
   // Only the opening and appendage are consumed from the v1 renderer here.
   // Tilted eye coordinates must never be applied to the upright head.

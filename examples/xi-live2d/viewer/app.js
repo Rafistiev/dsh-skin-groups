@@ -20,7 +20,25 @@ async function start(){
 }
 $("boot").onclick=()=>{location.hash="boot";location.reload()};
 $("again").onclick=()=>life.tilt?.();
-$("scene").onchange=e=>life.change?.(image,e.target.value);
+let failures=0;
+$("scene").onchange=e=>{
+ failures=0;
+ life.activity?.("","demo");
+ life.change?.(image,e.target.value);
+ $("taskState").textContent="已手动选档，模拟任务已重置。";
+};
+$("task").onclick=e=>{
+ const event=e.target.dataset.task;
+ if(!event) return;
+ const step=taskStep(event,failures);
+ if(!life.change?.(image,step.face,"system")) return;
+ failures=step.failures;
+ life.activity(step.pose,"demo");
+ const scene=$("scene");
+ scene.value=step.face;
+ $("taskState").textContent=e.target.textContent+(event==="failed"?" ×"+failures+(failures===3?"+":""):"")+
+   " · 第 "+(scene.selectedIndex+1)+" 档 · "+scene.selectedOptions[0].textContent;
+};
 $("acting").onclick=e=>{
  if(!e.target.dataset.cue) return;
  const [first,second]=e.target.dataset.cue.split(" ");

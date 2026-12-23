@@ -67,6 +67,20 @@ export const reactionLabels=Object.freeze({
 });
 
 const reactions={think:"normal",read:"normal",answer:"bright",correct:"puzzled",praise:"shy"};
+// One simulated outcome represents a completed batch, regardless of how
+// many tools ran in parallel. Only the skin maps phases to drawings.
+export function taskStep(event,failures=0) {
+  let phase=event;
+  if (event==="failed") {
+    failures=Math.min(3,failures+1);
+    phase=["setback","retry","stuck"][failures-1];
+  } else if (event==="ok") {
+    phase=failures?"recovered":"progress";
+    failures=0;
+  } else if (event==="start" || event==="answer") failures=0;
+  const pose=phase==="focus"?"think":["think","read","answer"].includes(phase)?phase:"";
+  return {failures,face:controls.taskFaces[phase],pose};
+}
 export const poses=["tilt","nod","shake","lookLeft","lookRight","upright",...Object.keys(reactions)];
 export function actingCue({expression,pose,durationMs=1800}) {
   if ((expression===undefined && pose===undefined) ||
@@ -145,11 +159,11 @@ export class Temper {
   }
 
   // Keep the same head, springs and active phoneme on a scene change.
-  setPortrait(name,now,initial=false) {
+  setPortrait(name,now,initial=false,source) {
     if (!Object.hasOwn(faces,name)) return false;
     const target=faces[name];
     if (target===this.faceTarget) return true;
-    this.fadeReply(now);
+    if (source!=="system") this.fadeReply(now);
     this.faceFrom=this.portrait(now);
     this.faceTarget=target;
     this.faceAt=initial?-Infinity:now;

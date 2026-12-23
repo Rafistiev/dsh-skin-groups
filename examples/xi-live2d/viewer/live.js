@@ -248,8 +248,8 @@ export async function mount(controller, life, signal, fail) {
   window.addEventListener("dshsg:viseme",event=>{
     if (pose.say(event.detail?.vowel,event.detail?.duration,performance.now())) wake();
   },events);
-  life.change=(next,name)=>{
-    if (signal.aborted || !pose.setPortrait(name,performance.now())) return false;
+  life.change=(next,name,source)=>{
+    if (signal.aborted || !pose.setPortrait(name,performance.now(),false,source)) return false;
     life.image.style.mask="";
     life.image=next;
     life.face=name;
@@ -270,7 +270,7 @@ export async function mount(controller, life, signal, fail) {
     const key=next?turn+":"+next:"";
     if (phase===key) return;
     phase=key;
-    if (pose.action && !pose.action.automatic) return;
+    if (pose.drag || pose.reply || (pose.action && !pose.action.automatic)) return;
     if (next) life.perform({pose:next,durationMs:next==="answer"?1580:3400},true);
     else if (pose.action?.automatic && pose.action.pose!=="answer") {
       // Sample the visible pose before releasing a short-lived phase.

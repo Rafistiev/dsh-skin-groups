@@ -26,6 +26,24 @@ try {
     await page.waitForTimeout(340);
   }
   await select.selectOption("normal");
+  for(const [event,key] of [
+    ["start","confident"],["think","puzzled"],["focus","buffering"],["read","normal"],
+    ["failed","surprised"],["failed","pouting"],["failed","intense_disgust"],
+    ["ok","greedy"],["ok","confident"],["rest","sleepy"],["answer","normal"]
+  ]) {
+    await page.click('[data-task="'+event+'"]');
+    await page.waitForTimeout(660);
+    assert.equal(await select.inputValue(),key);
+    assert.ok((await page.locator("#taskState").innerText()).includes("第 "+(keys.indexOf(key)+1)+" 档"));
+    assert.ok(await head.evaluate(c=>c.isConnected));
+    if (process.env.SCREENSHOTS) await page.screenshot({path:join(process.env.SCREENSHOTS,key+".png")});
+  }
+  await page.click('[data-task="failed"]');
+  await select.selectOption("shy");
+  await page.click('[data-task="ok"]');
+  assert.equal(await select.inputValue(),"confident","manual choice resets previous failures");
+  await select.selectOption("normal");
+  console.log("Offline task expressions, recovery and manual reset passed");
   for(const action of await page.locator("#acting button").all()) {
     await action.click();
     await page.waitForTimeout(310);

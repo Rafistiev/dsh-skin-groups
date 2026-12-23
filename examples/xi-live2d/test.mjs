@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { touchAction } from "./viewer/live.js";
-import { Temper, Spring, hitZone, actingCue, portraitKeys } from "./viewer/motion.js";
+import { Temper, Spring, hitZone, actingCue, portraitKeys, taskStep } from "./viewer/motion.js";
 import { unpackHead, mouthShape } from "./viewer/render.js";
 
 const fresh = () => new Temper(0, {idle:true,gaze:true});
@@ -609,6 +609,34 @@ test("reaction channels blend across interrupted expressions and release fully a
   }
 });
 
+test("task expressions follow batch failures, recovery and turn boundaries",()=>{
+  let failures=0;
+  for(const [event,face,streak] of [
+    ["start","confident",0],["think","puzzled",0],["focus","buffering",0],
+    ["failed","surprised",1],["read","normal",1],["failed","pouting",2],
+    ["failed","intense_disgust",3],["failed","intense_disgust",3],
+    ["ok","greedy",0],["ok","confident",0],["rest","sleepy",0],
+    ["failed","surprised",1],["answer","normal",0],["ok","confident",0],
+    ["failed","surprised",1],["start","confident",0],
+  ]) {
+    const step=taskStep(event,failures);
+    assert.equal(step.face,face);
+    assert.equal(step.failures,streak);
+    failures=step.failures;
+  }
+});
+
+test("task changes let a gesture finish while a manual choice takes over",()=>{
+  const p=fresh();
+  assert.equal(gesture(p,"R",0),"startled");
+  assert.ok(p.setPortrait("confident",110,false,"system"));
+  run(p,110,350);
+  assert.equal(p.reply.key,"startled");
+  assert.ok(p.setPortrait("puzzled",350));
+  run(p,350,550);
+  assert.equal(p.reply,null);
+});
+
 test("the offline viewer is separate from the declarative model data",()=>{
   const {html,model}=buildExample();
   const files=unzip(model);
@@ -620,6 +648,7 @@ test("the offline viewer is separate from the declarative model data",()=>{
   assert.deepEqual(Object.keys(rig.opening.faces),portraitKeys.map(k=>"cha_"+k+".png"));
   const controls=JSON.parse(files.get("expressions.json"));
   assert.deepEqual(controls.portraitKeys,portraitKeys);
+  assert.ok(Object.values(controls.taskFaces).every(key=>portraitKeys.includes(key)));
   for(const field of ["socketHeight","browPairs","lidCurves","irisKeys","lipCenters"])
     assert.equal(controls[field].length,portraitKeys.length);
   for(const [field,size] of [["lidCurves",6],["irisKeys",3],["lipCenters",2]]) {

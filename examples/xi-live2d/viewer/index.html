@@ -16,6 +16,9 @@ button:hover,button:focus-visible{border-color:#79e1ff}button[aria-pressed=true]
 footer{font-size:11px;color:#849ab7}a{color:inherit}
 #acting{display:grid;grid-template-columns:1fr 1fr;gap:7px;margin:8px 0 18px}
 #scene{width:100%;border-radius:9px;color:inherit;background:#162a47;border:1px solid #325073;font:inherit;margin:6px 0 16px;padding:7px}
+#task{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:6px 0}
+#task button{font-size:14px;padding:6px 0}
+#taskState{margin:0 0 12px;font-size:13px;color:#c4dbf5}
 #feedback{color:#d5e8fa;margin:6px 0 10px;min-height:42px;line-height:1.5}
 @media(min-width:741px){aside{max-height:100dvh;overflow:auto;padding:24px}}
 @media(max-width:740px){body{display:block}main{height:59dvh}main.full #pair{width:min(100%,30dvh)}#pair{width:min(156%,91dvh)}aside{padding:15px 22px}h1{font-size:22px;display:inline;margin-left:10px}.buttons,p{margin:6px 0 12px}}
@@ -27,6 +30,14 @@ footer{font-size:11px;color:#849ab7}a{color:inherit}
 <div class="buttons"><button id="zoom" aria-pressed="true">近景</button><button id="full" aria-pressed="false">全身</button><button id="again">偏头</button><button id="boot">开场</button></div>
 <label for="scene"><small>原画表情</small></label>
 <select id="scene">@SCENES@</select>
+<small>离线模拟任务</small>
+<div id="task">
+<button data-task="start">开工</button><button data-task="think">思考</button>
+<button data-task="focus">深思</button><button data-task="read">查阅</button>
+<button data-task="failed">报错</button><button data-task="ok">成功</button>
+<button data-task="rest">久等</button><button data-task="answer">完成</button>
+</div>
+<p id="taskState" role="status">试试连续报错三次，再点成功。</p>
 <small>试演模型动作</small>
 <div id="acting">
 <button data-cue="winkLeft upright">左侧单眼笑</button><button data-cue="winkRight upright">右侧单眼笑</button>
