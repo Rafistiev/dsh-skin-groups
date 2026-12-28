@@ -1,6 +1,6 @@
 {
   "name": "dsh-skin-groups",
-  "version": "0.6.0",
+  "version": "0.6.5",
   "description": "DSH 皮肤组：按预设绑定独立的背景、立绘与品牌欢迎语，支持 ZIP 导入及按组配色。",
   "keywords": [
     "dsh",
@@ -13,12 +13,13 @@
   ],
   "type": "module",
   "scripts": {
-    "test": "node --test scripts/test-brand-client.mjs scripts/test-brand-calendar.mjs scripts/test-brand-package.mjs"
+    "test": "node --test scripts/test-brand-client.mjs scripts/test-brand-calendar.mjs scripts/test-brand-package.mjs scripts/test-scene-tools.mjs scripts/test-store.mjs scripts/test-zip.mjs scripts/test-import-preview.mjs scripts/test-conversation-anchor.mjs scripts/test-scene-http.mjs scripts/test-shared-scene.mjs",
+    "benchmark": "node --expose-gc scripts/benchmark.mjs"
   },
   "license": "SEE LICENSE IN LICENSE",
   "engines": {
     "node": ">=20",
-    "dsh": "0.3.0-rc.3"
+    "dsh": "0.3.0-rc.3 || 0.4.0-rc.1"
   },
   "main": "./lib/index.js",
   "exports": {
@@ -32,6 +33,7 @@
   },
   "files": [
     "ASSETS-LICENSE.md",
+    "CHANGELOG.md",
     "LICENSE",
     "SKIN-FORMAT.md",
     "cordis.patch.yml",

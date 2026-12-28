@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import { sceneToolVisible } from "../lib/scene-tools.js";
+import { AutoSceneActivity } from "../lib/auto-scene.js";
+
+const definition = { name: "switch_scene" }, agent = {}, scope = {};
+const legacy = { registered: () => definition, view: () => ({ visible: new Map([[definition.name, definition]]) }) };
+const visible = (tools, context) => sceneToolVisible(tools, definition, agent, context);
+const tools = { ...legacy, getRegistration: (name, key) => name === definition.name && key === agent ? definition : undefined };
+assert.ok(visible(tools));
+assert.equal(visible(tools, { scope }), false, "以显式 scope 为准，不用 agent 替代");
+assert.equal(visible(tools, { scope: null }), false);
+assert.equal(visible({ ...tools, getRegistration: () => ({ ...definition }) }), false);
+assert.equal(visible({ ...tools, getRegistration() { throw Error("INVALID_TOOL_COMPOSITION"); } }), false);
+assert.equal(visible({ include() {}, view: legacy.view }), false);
+assert.equal(visible({}), false);
+assert.ok(visible(legacy));
+assert.equal(visible({ ...legacy, registered: () => undefined }), false);
+assert.ok(visible({ view: legacy.view }));
+assert.equal(visible({}, { toolSet: { view: () => new Map() } }), false);
+assert.equal(sceneToolVisible(tools, definition, undefined, { scope: agent }), false);
+
+const activity = new AutoSceneActivity(() => {});
+const root = { getAll: () => [{ name: "run_code" }], getRegistration: name => ({ name }) };
+const nested = name => activity.observeTool({ agent, name, parent: {} });
+for (let i = 0; i < 129; i++) nested("probe_" + i);
+nested("switch_scene");
+nested("probe_128");
+const names = activity.triggerNames(root, agent);
+assert.equal(names.length, 129);
+assert.ok(names.includes("probe_128") && !names.includes("probe_0") && !names.includes("switch_scene"));
+assert.deepEqual(activity.triggerNames(root, {}), ["run_code"]);
+assert.deepEqual(activity.triggerNames(root, undefined), []);
+assert.deepEqual(activity.triggerNames({ ...root, getRegistration: () => undefined }, agent), ["run_code"]);
+assert.deepEqual(activity.triggerNames({ ...root, getAll: () => [{ name: "native" }] }, agent), ["native"]);
+activity.dispose();
+assert.deepEqual(activity.triggerNames(root, agent), ["run_code"]);
+console.log("场景工具定义身份、作用域、兼容分支、PTC 候选边界及释放通过。");
